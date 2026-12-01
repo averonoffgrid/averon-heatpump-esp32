@@ -1,0 +1,161 @@
+# Bench inputs only. Never apply 24 V to 3.3 V ADC/GPIO terminals.
+# ADS1115 A0/A1: optional 150 ohm shunts for externally powered 4–20 mA loops.
+# A2/A3: raw voltage only. Pressure scaling and RTD conditioning not yet defined.
+ads1115:
+  - id: averon_adc
+    address: 0x48
+    i2c_id: expansion_bus
+
+mcp23017:
+  - id: averon_mcp
+    address: 0x20
+    i2c_id: expansion_bus
+
+sensor:
+  - platform: ads1115
+    ads1115_id: averon_adc
+    id: averon_adc0
+    name: "I2C ADS1115 A0 napiecie"
+    multiplexer: A0_GND
+    gain: 4.096
+    update_interval: 5s
+    accuracy_decimals: 4
+    filters:
+      - timeout: 15s
+  - platform: ads1115
+    ads1115_id: averon_adc
+    id: averon_adc1
+    name: "I2C ADS1115 A1 napiecie"
+    multiplexer: A1_GND
+    gain: 4.096
+    update_interval: 5s
+    accuracy_decimals: 4
+    filters:
+      - timeout: 15s
+  - platform: ads1115
+    ads1115_id: averon_adc
+    id: averon_adc2
+    name: "I2C ADS1115 A2 napiecie"
+    multiplexer: A2_GND
+    gain: 4.096
+    update_interval: 5s
+    accuracy_decimals: 4
+    filters:
+      - timeout: 15s
+  - platform: ads1115
+    ads1115_id: averon_adc
+    id: averon_adc3
+    name: "I2C ADS1115 A3 napiecie"
+    multiplexer: A3_GND
+    gain: 4.096
+    update_interval: 5s
+    accuracy_decimals: 4
+    filters:
+      - timeout: 15s
+  - platform: template
+    name: "I2C ADS1115 A0 prad petli 150R"
+    unit_of_measurement: "mA"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      if (!id(i2c_fault_ads1).has_state() || id(i2c_fault_ads1).state ||
+          !std::isfinite(id(averon_adc0).state)) return NAN;
+      return id(averon_adc0).state * (1000.0f / 150.0f);
+  - platform: template
+    name: "I2C ADS1115 A1 prad petli 150R"
+    unit_of_measurement: "mA"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      if (!id(i2c_fault_ads1).has_state() || id(i2c_fault_ads1).state ||
+          !std::isfinite(id(averon_adc1).state)) return NAN;
+      return id(averon_adc1).state * (1000.0f / 150.0f);
+binary_sensor:
+  - platform: gpio
+    name: "I2C MCP23017 GPA0 styk"
+    pin:
+      mcp23xxx: averon_mcp
+      number: 0
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on_off: 50ms
+  - platform: gpio
+    name: "I2C MCP23017 GPA1 styk"
+    pin:
+      mcp23xxx: averon_mcp
+      number: 1
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on_off: 50ms
+  - platform: gpio
+    name: "I2C MCP23017 GPA2 styk"
+    pin:
+      mcp23xxx: averon_mcp
+      number: 2
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on_off: 50ms
+  - platform: gpio
+    name: "I2C MCP23017 GPA3 styk"
+    pin:
+      mcp23xxx: averon_mcp
+      number: 3
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on_off: 50ms
+  - platform: gpio
+    name: "I2C MCP23017 GPA4 styk"
+    pin:
+      mcp23xxx: averon_mcp
+      number: 4
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on_off: 50ms
+  - platform: gpio
+    name: "I2C MCP23017 GPA5 styk"
+    pin:
+      mcp23xxx: averon_mcp
+      number: 5
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on_off: 50ms
+  - platform: gpio
+    name: "I2C MCP23017 GPA6 styk"
+    pin:
+      mcp23xxx: averon_mcp
+      number: 6
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on_off: 50ms
+  - platform: gpio
+    name: "I2C MCP23017 GPA7 styk"
+    pin:
+      mcp23xxx: averon_mcp
+      number: 7
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on_off: 50ms
