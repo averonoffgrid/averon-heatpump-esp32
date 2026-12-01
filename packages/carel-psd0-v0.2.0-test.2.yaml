@@ -1,0 +1,306 @@
+# CAREL Power+ PSD0 commissioning read-only package v0.2.0-test.2
+# Requires the KAmod v0.1.1 package (modbus_bus).
+# Source: CAREL +0300050EN rev 2.3, 2012-06-08, sections 4.1, 5.15, 7.3.
+# https://manualzz.com/doc/66549563/carel-power--user-manual
+# Addresses are zero-based protocol addresses. FC03 is used for first test.
+# No writes; no run commands. Keep compressor disconnected and STO inhibited.
+# Not compiled or hardware-tested yet. Values may remain stale when communication fails.
+substitutions:
+  carel_slave_address: "1"
+
+modbus_controller:
+  - id: carel_psd0
+    modbus_id: modbus_bus
+    address: ${carel_slave_address}
+    update_interval: 10s
+    command_throttle: 100ms
+    offline_skip_updates: 3
+    max_cmd_retries: 1
+
+sensor:
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_state_raw
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Stan falownika kod"
+    register_type: holding
+    address: 104
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_alarm_raw
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Kod alarmu"
+    register_type: holding
+    address: 105
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_status_raw
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Rejestr statusu"
+    register_type: holding
+    address: 106
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_speed_raw
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Rejestr predkosci"
+    register_type: holding
+    address: 107
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_frequency
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Czestotliwosc silnika"
+    register_type: holding
+    address: 108
+    value_type: U_WORD
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_current
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Prad silnika"
+    register_type: holding
+    address: 109
+    value_type: U_WORD
+    accuracy_decimals: 1
+    unit_of_measurement: "A"
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_power
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Moc silnika"
+    register_type: holding
+    address: 110
+    value_type: U_WORD
+    accuracy_decimals: 2
+    unit_of_measurement: "kW"
+    filters:
+      - multiply: 0.01
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_voltage
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Napiecie silnika"
+    register_type: holding
+    address: 111
+    value_type: U_WORD
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_dc_voltage
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Napiecie szyny DC"
+    register_type: holding
+    address: 113
+    value_type: U_WORD
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_temperature
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Temperatura falownika"
+    register_type: holding
+    address: 114
+    value_type: S_WORD
+    accuracy_decimals: 0
+    unit_of_measurement: "°C"
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_network_address
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Adres sieciowy"
+    register_type: holding
+    address: 120
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_dip_address
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Adres DIP"
+    register_type: holding
+    address: 121
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_fw_raw
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Wersja firmware kod"
+    register_type: holding
+    address: 142
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_hw_id
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (std::isfinite(x)) {
+              id(carel_last_reply_ms) = millis();
+              id(carel_recent_reply) = true;
+            }
+    name: "CAREL Identyfikator sprzetu"
+    register_type: holding
+    address: 149
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
+text_sensor:
+  - platform: template
+    name: "CAREL Wersja modulu Modbus"
+    entity_category: diagnostic
+    lambda: |-
+      return {"0.2.0-test.2"};
+    update_interval: 60s
+
+# LED08 is active-low, independent of UART TX (LED21).
+# Recent decoded FC03 data, not just transmitted frames, sets the link state.
+# A 30-second timeout tolerates the nominal 10-second polling interval.
+globals:
+  - id: carel_last_reply_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: carel_recent_reply
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+output:
+  - platform: gpio
+    id: carel_link_led
+    pin:
+      number: GPIO8
+      inverted: true
+
+binary_sensor:
+  - platform: template
+    id: carel_link_ok
+    name: "CAREL Komunikacja Modbus"
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: |-
+      return id(carel_recent_reply);
+
+interval:
+  - interval: 50ms
+    then:
+      - lambda: |-
+          const uint32_t now = millis();
+          if (id(carel_recent_reply) &&
+              uint32_t(now - id(carel_last_reply_ms)) >= 30000u) {
+            id(carel_recent_reply) = false;
+          }
+          const uint32_t phase = now % 2000u;
+          const bool on = id(carel_recent_reply)
+            ? phase < 1000u
+            : (phase < 150u || (phase >= 350u && phase < 500u));
+          if (on) {
+            id(carel_link_led).turn_on();
+          } else {
+            id(carel_link_led).turn_off();
+          }
