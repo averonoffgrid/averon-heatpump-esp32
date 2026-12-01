@@ -70,92 +70,68 @@ sensor:
       if (!id(i2c_fault_ads1).has_state() || id(i2c_fault_ads1).state ||
           !std::isfinite(id(averon_adc1).state)) return NAN;
       return id(averon_adc1).state * (1000.0f / 150.0f);
+# GPIO reads through the native pin abstraction cannot distinguish a failed read
+# from a valid low level. Use checked register reads; invalidate unknown states.
+# MCP23017 is expected in BANK=0 (power-on default); GPA0..7 are inputs only.
 binary_sensor:
-  - platform: gpio
+  - platform: template
+    id: averon_mcp_gpa0
     name: "I2C MCP23017 GPA0 styk"
-    pin:
-      mcp23xxx: averon_mcp
-      number: 0
-      mode:
-        input: true
-        pullup: true
-      inverted: true
-    filters:
-      - delayed_on_off: 50ms
-  - platform: gpio
+  - platform: template
+    id: averon_mcp_gpa1
     name: "I2C MCP23017 GPA1 styk"
-    pin:
-      mcp23xxx: averon_mcp
-      number: 1
-      mode:
-        input: true
-        pullup: true
-      inverted: true
-    filters:
-      - delayed_on_off: 50ms
-  - platform: gpio
+  - platform: template
+    id: averon_mcp_gpa2
     name: "I2C MCP23017 GPA2 styk"
-    pin:
-      mcp23xxx: averon_mcp
-      number: 2
-      mode:
-        input: true
-        pullup: true
-      inverted: true
-    filters:
-      - delayed_on_off: 50ms
-  - platform: gpio
+  - platform: template
+    id: averon_mcp_gpa3
     name: "I2C MCP23017 GPA3 styk"
-    pin:
-      mcp23xxx: averon_mcp
-      number: 3
-      mode:
-        input: true
-        pullup: true
-      inverted: true
-    filters:
-      - delayed_on_off: 50ms
-  - platform: gpio
+  - platform: template
+    id: averon_mcp_gpa4
     name: "I2C MCP23017 GPA4 styk"
-    pin:
-      mcp23xxx: averon_mcp
-      number: 4
-      mode:
-        input: true
-        pullup: true
-      inverted: true
-    filters:
-      - delayed_on_off: 50ms
-  - platform: gpio
+  - platform: template
+    id: averon_mcp_gpa5
     name: "I2C MCP23017 GPA5 styk"
-    pin:
-      mcp23xxx: averon_mcp
-      number: 5
-      mode:
-        input: true
-        pullup: true
-      inverted: true
-    filters:
-      - delayed_on_off: 50ms
-  - platform: gpio
+  - platform: template
+    id: averon_mcp_gpa6
     name: "I2C MCP23017 GPA6 styk"
-    pin:
-      mcp23xxx: averon_mcp
-      number: 6
-      mode:
-        input: true
-        pullup: true
-      inverted: true
-    filters:
-      - delayed_on_off: 50ms
-  - platform: gpio
+  - platform: template
+    id: averon_mcp_gpa7
     name: "I2C MCP23017 GPA7 styk"
-    pin:
-      mcp23xxx: averon_mcp
-      number: 7
-      mode:
-        input: true
-        pullup: true
-      inverted: true
-    filters:
-      - delayed_on_off: 50ms
+  - platform: template
+    id: averon_mcp_read_fault
+    name: "I2C MCP23017 blad odczytu wejsc"
+    device_class: problem
+    entity_category: diagnostic
+
+interval:
+  - interval: 250ms
+    then:
+      - lambda: |-
+          binary_sensor::BinarySensor *inputs[] = {id(averon_mcp_gpa0), id(averon_mcp_gpa1), id(averon_mcp_gpa2), id(averon_mcp_gpa3), id(averon_mcp_gpa4), id(averon_mcp_gpa5), id(averon_mcp_gpa6), id(averon_mcp_gpa7)};
+          auto *mcp = id(averon_mcp);
+          uint8_t direction = 0, pullup = 0, polarity = 0, gpioa = 0;
+          const uint8_t all_inputs = 0xFF, noninverted = 0x00;
+          // If the native component failed during setup, restart after connecting it.
+          bool ok = !mcp->is_failed();
+          if (ok) ok = mcp->read_register(0x00, &direction, 1) == i2c::ERROR_OK &&
+                       mcp->read_register(0x0C, &pullup, 1) == i2c::ERROR_OK &&
+                       mcp->read_register(0x02, &polarity, 1) == i2c::ERROR_OK;
+          // Only configure port A as inputs, with pullups; never drive outputs.
+          if (ok && direction != all_inputs)
+            ok = mcp->write_register(0x00, &all_inputs, 1) == i2c::ERROR_OK;
+          if (ok && pullup != all_inputs)
+            ok = mcp->write_register(0x0C, &all_inputs, 1) == i2c::ERROR_OK;
+          if (ok && polarity != noninverted)
+            ok = mcp->write_register(0x02, &noninverted, 1) == i2c::ERROR_OK;
+          if (ok) ok = mcp->read_register(0x12, &gpioa, 1) == i2c::ERROR_OK;
+          id(averon_mcp_read_fault).publish_state(!ok);
+          for (int i = 0; i < 8; ++i) {
+            if (!ok) {
+              if (inputs[i]->has_state()) inputs[i]->invalidate_state();
+            } else {
+              const bool closed = (gpioa & (1u << i)) == 0;
+              if (!inputs[i]->has_state() || inputs[i]->state != closed)
+                inputs[i]->publish_state(closed);
+            }
+          }
