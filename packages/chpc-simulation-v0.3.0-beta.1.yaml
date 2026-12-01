@@ -323,8 +323,8 @@ interval:
           const float co = id(sim_co_set).state, cool = id(sim_cool_set).state;
           const float target_dhw = id(sim_dhw_set).state;
           const float sh = id(sim_suction).state - id(sim_sat).state;
-          const bool cooling = id(sim_mode_select).state == "Chlodzenie";
-          const bool heating = id(sim_mode_select).state == "CO";
+          const bool cooling = id(sim_mode_select).current_option() == "Chlodzenie";
+          const bool heating = id(sim_mode_select).current_option() == "CO";
           auto &dl = id(sim_dhw_latch);
           if (!dl) id(sim_dhw_wait) = std::min<uint32_t>(7200u, id(sim_dhw_wait) + dt);
           if (dl && (!dhw || cwu >= target_dhw + 2 || id(sim_dhw_elapsed) >= 3600u)) {
@@ -404,7 +404,7 @@ interval:
           id(sim_sh).publish_state(sh);
           id(sim_eev_out).publish_state(id(sim_eev_pos));
           id(sim_elapsed_out).publish_state(elapsed);
-          id(sim_pump).publish_state(s >= 2 && s <= 6 || (s == 7 && runfb));
+          id(sim_pump).publish_state((s >= 2 && s <= 6) || (s == 7 && runfb));
           id(sim_request).publish_state(s == 3 || s == 4);
           id(sim_trip).publish_state(s == 7);
           const char *names[] = {"LOCKOUT", "IDLE", "PREPARE", "START_REQUEST", "RUN", "STOP_REQUEST", "POSTRUN", "FAULT"};
