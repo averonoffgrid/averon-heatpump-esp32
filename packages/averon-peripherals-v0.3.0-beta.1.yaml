@@ -1,0 +1,655 @@
+# AVERON bench integration v0.3.0-beta.1; no physical actuator commands.
+# Native DS248x hub + persistent ROM slots, three-wire powered DS18B20 only.
+# Requires KAmod v0.1.1 and CAREL v0.2.0-test.2.
+substitutions:
+  averon_ow_chip: ds2482-100
+  averon_ow_address: "0x18"
+
+preferences:
+  flash_write_interval: 5s
+
+ds248x:
+  - id: averon_ow_hub
+    type: ${averon_ow_chip}
+    address: ${averon_ow_address}
+    i2c_id: expansion_bus
+    active_pullup: true
+
+one_wire:
+  - platform: ds248x
+    ds248x_id: averon_ow_hub
+    id: averon_ow_bus
+    channel: 0
+
+globals:
+  - id: ow_rom_01
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_02
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_03
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_04
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_05
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_06
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_07
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_08
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_09
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_10
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_11
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_12
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_13
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_14
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_15
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: ow_rom_16
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: seen_ds2482
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: seen_ads1
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: seen_ads2
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: seen_ads3
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: seen_ads4
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: seen_mcp
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: seen_pca
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: seen_fram
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: ow_scan_requested
+    type: bool
+    restore_value: false
+    initial_value: 'true'
+  - id: ow_convert_ok
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: ow_index
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: ow_overflow
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+sensor:
+  - platform: template
+    id: ow_temp_01
+    name: "1-Wire 01 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_02
+    name: "1-Wire 02 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_03
+    name: "1-Wire 03 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_04
+    name: "1-Wire 04 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_05
+    name: "1-Wire 05 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_06
+    name: "1-Wire 06 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_07
+    name: "1-Wire 07 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_08
+    name: "1-Wire 08 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_09
+    name: "1-Wire 09 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_10
+    name: "1-Wire 10 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_11
+    name: "1-Wire 11 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_12
+    name: "1-Wire 12 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_13
+    name: "1-Wire 13 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_14
+    name: "1-Wire 14 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_15
+    name: "1-Wire 15 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_temp_16
+    name: "1-Wire 16 temperatura"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ow_count
+    name: "1-Wire liczba zapamietanych"
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: never
+
+text_sensor:
+  - platform: template
+    id: ow_addr_01
+    name: "1-Wire 01 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_02
+    name: "1-Wire 02 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_03
+    name: "1-Wire 03 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_04
+    name: "1-Wire 04 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_05
+    name: "1-Wire 05 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_06
+    name: "1-Wire 06 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_07
+    name: "1-Wire 07 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_08
+    name: "1-Wire 08 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_09
+    name: "1-Wire 09 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_10
+    name: "1-Wire 10 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_11
+    name: "1-Wire 11 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_12
+    name: "1-Wire 12 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_13
+    name: "1-Wire 13 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_14
+    name: "1-Wire 14 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_15
+    name: "1-Wire 15 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ow_addr_16
+    name: "1-Wire 16 ROM"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: i2c_present
+    name: "I2C wykryte adresy"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    name: "AVERON wersja integracji"
+    entity_category: diagnostic
+    lambda: |-
+      return {"0.3.0-beta.1"};
+    update_interval: 60s
+
+binary_sensor:
+  - platform: template
+    id: ow_fault_01
+    name: "1-Wire 01 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_02
+    name: "1-Wire 02 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_03
+    name: "1-Wire 03 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_04
+    name: "1-Wire 04 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_05
+    name: "1-Wire 05 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_06
+    name: "1-Wire 06 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_07
+    name: "1-Wire 07 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_08
+    name: "1-Wire 08 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_09
+    name: "1-Wire 09 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_10
+    name: "1-Wire 10 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_11
+    name: "1-Wire 11 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_12
+    name: "1-Wire 12 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_13
+    name: "1-Wire 13 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_14
+    name: "1-Wire 14 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_15
+    name: "1-Wire 15 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: ow_fault_16
+    name: "1-Wire 16 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: i2c_fault_ds2482
+    name: "I2C DS2482 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: i2c_fault_ads1
+    name: "I2C ADS1115 1 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: i2c_fault_ads2
+    name: "I2C ADS1115 2 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: i2c_fault_ads3
+    name: "I2C ADS1115 3 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: i2c_fault_ads4
+    name: "I2C ADS1115 4 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: i2c_fault_mcp
+    name: "I2C MCP23017 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: i2c_fault_pca
+    name: "I2C PCA9685 blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: i2c_fault_fram
+    name: "I2C FRAM blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    name: "1-Wire brak miejsca na nowy ROM"
+    device_class: problem
+    entity_category: diagnostic
+    lambda: |-
+      return id(ow_overflow);
+  - platform: template
+    name: "CAREL blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+    lambda: |-
+      return !id(carel_recent_reply);
+
+button:
+  - platform: template
+    name: "1-Wire wykryj nowe czujniki"
+    entity_category: config
+    on_press:
+      - lambda: |-
+          id(ow_scan_requested) = true;
+  - platform: template
+    name: "1-Wire usun wszystkie przypisania ROM"
+    entity_category: config
+    disabled_by_default: true
+    on_press:
+      - script.stop: ow_poll
+      - lambda: |-
+          uint64_t *rom[] = {&id(ow_rom_01), &id(ow_rom_02), &id(ow_rom_03), &id(ow_rom_04), &id(ow_rom_05), &id(ow_rom_06), &id(ow_rom_07), &id(ow_rom_08), &id(ow_rom_09), &id(ow_rom_10), &id(ow_rom_11), &id(ow_rom_12), &id(ow_rom_13), &id(ow_rom_14), &id(ow_rom_15), &id(ow_rom_16)};
+          for (auto *r : rom) *r = 0;
+          id(ow_scan_requested) = true;
+
+script:
+  - id: ow_poll
+    mode: single
+    then:
+      - lambda: |-
+          uint64_t *rom[] = {&id(ow_rom_01), &id(ow_rom_02), &id(ow_rom_03), &id(ow_rom_04), &id(ow_rom_05), &id(ow_rom_06), &id(ow_rom_07), &id(ow_rom_08), &id(ow_rom_09), &id(ow_rom_10), &id(ow_rom_11), &id(ow_rom_12), &id(ow_rom_13), &id(ow_rom_14), &id(ow_rom_15), &id(ow_rom_16)};
+          text_sensor::TextSensor *labels[] = {id(ow_addr_01), id(ow_addr_02), id(ow_addr_03), id(ow_addr_04), id(ow_addr_05), id(ow_addr_06), id(ow_addr_07), id(ow_addr_08), id(ow_addr_09), id(ow_addr_10), id(ow_addr_11), id(ow_addr_12), id(ow_addr_13), id(ow_addr_14), id(ow_addr_15), id(ow_addr_16)};
+          const bool ready = !id(averon_ow_hub).is_failed() &&
+            id(expansion_bus).write(${averon_ow_address}, nullptr, 0) == i2c::ERROR_OK;
+          if (ready && id(ow_scan_requested)) {
+            id(ow_scan_requested) = false;
+            id(averon_ow_bus).search();
+            id(ow_overflow) = false;
+            for (const uint64_t a : id(averon_ow_bus).get_devices()) {
+              if ((a & 0xffu) != 0x28u) continue;
+              bool known = false;
+              for (auto *r : rom) if (*r == a) known = true;
+              if (known) continue;
+              bool assigned = false;
+              for (auto *r : rom) {
+                if (*r == 0) { *r = a; assigned = true; break; }
+              }
+              if (!assigned) id(ow_overflow) = true;
+            }
+          }
+          unsigned count = 0;
+          for (int i = 0; i < 16; ++i) {
+            char label[24];
+            if (*rom[i]) {
+              snprintf(label, sizeof(label), "0x%016llX", (unsigned long long)*rom[i]);
+              ++count;
+            } else {
+              snprintf(label, sizeof(label), "Nieprzypisany");
+            }
+            labels[i]->publish_state(label);
+          }
+          id(ow_count).publish_state(count);
+          id(ow_index) = 0;
+          id(ow_convert_ok) = ready && count > 0 && id(averon_ow_bus).skip();
+          if (id(ow_convert_ok)) id(averon_ow_bus).write8(0x44);
+      - delay: 850ms
+      - repeat:
+          count: 16
+          then:
+            - lambda: |-
+                uint64_t *rom[] = {&id(ow_rom_01), &id(ow_rom_02), &id(ow_rom_03), &id(ow_rom_04), &id(ow_rom_05), &id(ow_rom_06), &id(ow_rom_07), &id(ow_rom_08), &id(ow_rom_09), &id(ow_rom_10), &id(ow_rom_11), &id(ow_rom_12), &id(ow_rom_13), &id(ow_rom_14), &id(ow_rom_15), &id(ow_rom_16)};
+                sensor::Sensor *temps[] = {id(ow_temp_01), id(ow_temp_02), id(ow_temp_03), id(ow_temp_04), id(ow_temp_05), id(ow_temp_06), id(ow_temp_07), id(ow_temp_08), id(ow_temp_09), id(ow_temp_10), id(ow_temp_11), id(ow_temp_12), id(ow_temp_13), id(ow_temp_14), id(ow_temp_15), id(ow_temp_16)};
+                binary_sensor::BinarySensor *faults[] = {id(ow_fault_01), id(ow_fault_02), id(ow_fault_03), id(ow_fault_04), id(ow_fault_05), id(ow_fault_06), id(ow_fault_07), id(ow_fault_08), id(ow_fault_09), id(ow_fault_10), id(ow_fault_11), id(ow_fault_12), id(ow_fault_13), id(ow_fault_14), id(ow_fault_15), id(ow_fault_16)};
+                const int i = id(ow_index)++;
+                const uint64_t a = *rom[i];
+                float t = NAN;
+                if (a && id(ow_convert_ok) && id(averon_ow_bus).select(a)) {
+                  id(averon_ow_bus).write8(0xBE);
+                  uint8_t b[9];
+                  for (auto &v : b) v = id(averon_ow_bus).read8();
+                  // Dallas CRC-8 and DS18B20 configuration-byte validation.
+                  uint8_t crc = 0;
+                  for (int j = 0; j < 8; ++j) {
+                    uint8_t v = b[j];
+                    for (int bit = 0; bit < 8; ++bit) {
+                      const uint8_t mix = (crc ^ v) & 1;
+                      crc >>= 1;
+                      if (mix) crc ^= 0x8c;
+                      v >>= 1;
+                    }
+                  }
+                  if (crc == b[8] && (b[4] & 0x9f) == 0x1f) {
+                    const int16_t raw = int16_t(uint16_t(b[0]) | (uint16_t(b[1]) << 8));
+                    const float value = raw / 16.0f;
+                    if (value >= -55.0f && value <= 125.0f) t = value;
+                  }
+                }
+                temps[i]->publish_state(t);
+                faults[i]->publish_state(a != 0 && !std::isfinite(t));
+            - delay: 20ms
+
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          std::string present;
+          {
+            const bool ok = id(expansion_bus).write(0x18, nullptr, 0) == i2c::ERROR_OK;
+            if (ok) id(seen_ds2482) = true;
+            id(i2c_fault_ds2482).publish_state(!ok && (true || id(seen_ds2482)));
+            if (ok) { if (!present.empty()) present += ", "; present += "0x18"; }
+          }
+          {
+            const bool ok = id(expansion_bus).write(0x48, nullptr, 0) == i2c::ERROR_OK;
+            if (ok) id(seen_ads1) = true;
+            id(i2c_fault_ads1).publish_state(!ok && (true || id(seen_ads1)));
+            if (ok) { if (!present.empty()) present += ", "; present += "0x48"; }
+          }
+          {
+            const bool ok = id(expansion_bus).write(0x49, nullptr, 0) == i2c::ERROR_OK;
+            if (ok) id(seen_ads2) = true;
+            id(i2c_fault_ads2).publish_state(!ok && (false || id(seen_ads2)));
+            if (ok) { if (!present.empty()) present += ", "; present += "0x49"; }
+          }
+          {
+            const bool ok = id(expansion_bus).write(0x4A, nullptr, 0) == i2c::ERROR_OK;
+            if (ok) id(seen_ads3) = true;
+            id(i2c_fault_ads3).publish_state(!ok && (false || id(seen_ads3)));
+            if (ok) { if (!present.empty()) present += ", "; present += "0x4A"; }
+          }
+          {
+            const bool ok = id(expansion_bus).write(0x4B, nullptr, 0) == i2c::ERROR_OK;
+            if (ok) id(seen_ads4) = true;
+            id(i2c_fault_ads4).publish_state(!ok && (false || id(seen_ads4)));
+            if (ok) { if (!present.empty()) present += ", "; present += "0x4B"; }
+          }
+          {
+            const bool ok = id(expansion_bus).write(0x20, nullptr, 0) == i2c::ERROR_OK;
+            if (ok) id(seen_mcp) = true;
+            id(i2c_fault_mcp).publish_state(!ok && (true || id(seen_mcp)));
+            if (ok) { if (!present.empty()) present += ", "; present += "0x20"; }
+          }
+          {
+            const bool ok = id(expansion_bus).write(0x40, nullptr, 0) == i2c::ERROR_OK;
+            if (ok) id(seen_pca) = true;
+            id(i2c_fault_pca).publish_state(!ok && (false || id(seen_pca)));
+            if (ok) { if (!present.empty()) present += ", "; present += "0x40"; }
+          }
+          {
+            const bool ok = id(expansion_bus).write(0x50, nullptr, 0) == i2c::ERROR_OK;
+            if (ok) id(seen_fram) = true;
+            id(i2c_fault_fram).publish_state(!ok && (false || id(seen_fram)));
+            if (ok) { if (!present.empty()) present += ", "; present += "0x50"; }
+          }
+          id(i2c_present).publish_state(present.empty() ? "Brak" : present);
+  - interval: 10s
+    then:
+      - script.execute: ow_poll
+  - interval: 60s
+    then:
+      - lambda: |-
+          id(ow_scan_requested) = true;
