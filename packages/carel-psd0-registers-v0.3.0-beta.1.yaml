@@ -1,0 +1,895 @@
+# Additional read-only FC03 registers, CAREL +0300050EN rev 2.3 tables 7.a–c.
+# Retains the 14 status registers from test.2. No reserved registers or write entities.
+# Some parameter values do not apply to PM motors; shown for commissioning only.
+sensor:
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r0
+    name: "CAREL Tryb silnika"
+    register_type: holding
+    address: 0
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r1
+    name: "CAREL Czestotliwosc bazowa"
+    register_type: holding
+    address: 1
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r2
+    name: "CAREL Napiecie bazowe"
+    register_type: holding
+    address: 2
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "V"
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r3
+    name: "CAREL Prad znamionowy"
+    register_type: holding
+    address: 3
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "A"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r4
+    name: "CAREL Wspolczynnik mocy"
+    register_type: holding
+    address: 4
+    value_type: U_WORD
+    accuracy_decimals: 2
+    entity_category: diagnostic
+    filters:
+      - multiply: 0.01
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r5
+    name: "CAREL Maksymalny prad wzgledny"
+    register_type: holding
+    address: 5
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "%"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r6
+    name: "CAREL Maksymalna czestotliwosc"
+    register_type: holding
+    address: 6
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r7
+    name: "CAREL Minimalna czestotliwosc"
+    register_type: holding
+    address: 7
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r8
+    name: "CAREL Zezwolenie na obroty wsteczne"
+    register_type: holding
+    address: 8
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r9
+    name: "CAREL Redukcja predkosci temperatura"
+    register_type: holding
+    address: 9
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "°C"
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r10
+    name: "CAREL Czestotliwosc zabroniona"
+    register_type: holding
+    address: 10
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r11
+    name: "CAREL Pasmo zabronione"
+    register_type: holding
+    address: 11
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r12
+    name: "CAREL Profil czestotliwosc 1"
+    register_type: holding
+    address: 12
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r13
+    name: "CAREL Profil czestotliwosc 2"
+    register_type: holding
+    address: 13
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r14
+    name: "CAREL Profil czestotliwosc 3"
+    register_type: holding
+    address: 14
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r15
+    name: "CAREL Profil przyspieszenie 1"
+    register_type: holding
+    address: 15
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz/s"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r16
+    name: "CAREL Profil przyspieszenie 2"
+    register_type: holding
+    address: 16
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz/s"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r17
+    name: "CAREL Profil przyspieszenie 3"
+    register_type: holding
+    address: 17
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz/s"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r18
+    name: "CAREL Profil przyspieszenie 4"
+    register_type: holding
+    address: 18
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz/s"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r19
+    name: "CAREL Profil opoznienie 1"
+    register_type: holding
+    address: 19
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "s"
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r20
+    name: "CAREL Profil opoznienie 2"
+    register_type: holding
+    address: 20
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "s"
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r21
+    name: "CAREL Profil opoznienie 3"
+    register_type: holding
+    address: 21
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "s"
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r22
+    name: "CAREL Tryb profilu predkosci"
+    register_type: holding
+    address: 22
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r23
+    name: "CAREL Hamowanie"
+    register_type: holding
+    address: 23
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz/s"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r24
+    name: "CAREL Czestotliwosc przelaczania kod"
+    register_type: holding
+    address: 24
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r25
+    name: "CAREL Redukcja PWM"
+    register_type: holding
+    address: 25
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r26
+    name: "CAREL Konfiguracja przekaznika"
+    register_type: holding
+    address: 26
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r27
+    name: "CAREL Ochrona PTC"
+    register_type: holding
+    address: 27
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r28
+    name: "CAREL Opoznienie alarmu PTC"
+    register_type: holding
+    address: 28
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "s"
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r29
+    name: "CAREL Timeout Modbus"
+    register_type: holding
+    address: 29
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "s"
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r30
+    name: "CAREL Baudrate kod"
+    register_type: holding
+    address: 30
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r31
+    name: "CAREL Parzystosc stop kod"
+    register_type: holding
+    address: 31
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r32
+    name: "CAREL Adres bazowy"
+    register_type: holding
+    address: 32
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r33
+    name: "CAREL Tryb zatrzymania"
+    register_type: holding
+    address: 33
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r34
+    name: "CAREL Flying restart"
+    register_type: holding
+    address: 34
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r35
+    name: "CAREL Vf boost"
+    register_type: holding
+    address: 35
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "%"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r36
+    name: "CAREL Vf korekta czestotliwosci"
+    register_type: holding
+    address: 36
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "%"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r37
+    name: "CAREL Vf korekta napiecia"
+    register_type: holding
+    address: 37
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "%"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r45
+    name: "CAREL Prad magnesujacy"
+    register_type: holding
+    address: 45
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "A"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r46
+    name: "CAREL Rezystancja stojana"
+    register_type: holding
+    address: 46
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "mΩ"
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r47
+    name: "CAREL Rezystancja wirnika"
+    register_type: holding
+    address: 47
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "mΩ"
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r48
+    name: "CAREL Indukcyjnosc Ld Ls"
+    register_type: holding
+    address: 48
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "mH"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r49
+    name: "CAREL Wspolczynnik rozproszenia"
+    register_type: holding
+    address: 49
+    value_type: U_WORD
+    accuracy_decimals: 3
+    entity_category: diagnostic
+    filters:
+      - multiply: 0.001
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r50
+    name: "CAREL Indukcyjnosc Lq"
+    register_type: holding
+    address: 50
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "mH"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r51
+    name: "CAREL Czas magnesowania"
+    register_type: holding
+    address: 51
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "ms"
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r53
+    name: "CAREL Limit pradu regeneracji"
+    register_type: holding
+    address: 53
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "%"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r54
+    name: "CAREL Limit pradu nadnapiecia"
+    register_type: holding
+    address: 54
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "%"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r55
+    name: "CAREL Regulator predkosci Kp"
+    register_type: holding
+    address: 55
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "%"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r56
+    name: "CAREL Regulator predkosci Ti"
+    register_type: holding
+    address: 56
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "ms"
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r57
+    name: "CAREL Prad startowy"
+    register_type: holding
+    address: 57
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "%"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r58
+    name: "CAREL Maks czestotliwosc pradu startowego"
+    register_type: holding
+    address: 58
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "%"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r100
+    name: "CAREL Odczyt komendy Run Stop"
+    register_type: holding
+    address: 100
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r101
+    name: "CAREL Odczyt komendy Reset"
+    register_type: holding
+    address: 101
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r102
+    name: "CAREL Odczyt zadanej czestotliwosci"
+    register_type: holding
+    address: 102
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz"
+    filters:
+      - multiply: 0.1
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r103
+    name: "CAREL Odczyt komendy Autotuning"
+    register_type: holding
+    address: 103
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    skip_updates: 5
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r115
+    name: "CAREL Czas wlaczenia"
+    register_type: holding
+    address: 115
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "h"
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r116
+    name: "CAREL Czas pracy silnika"
+    register_type: holding
+    address: 116
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "h"
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r117
+    name: "CAREL Czas pracy od alarmu"
+    register_type: holding
+    address: 117
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "h"
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r118
+    name: "CAREL Licznik czesciowy energii silnika"
+    register_type: holding
+    address: 118
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "kWh"
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r119
+    name: "CAREL Licznik MWh silnika"
+    register_type: holding
+    address: 119
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "MWh"
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r122
+    name: "CAREL Kod bledu Modbus"
+    register_type: holding
+    address: 122
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r123
+    name: "CAREL Licznik bledow Modbus"
+    register_type: holding
+    address: 123
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r124
+    name: "CAREL Czestotliwosc przelaczania aktualna kod"
+    register_type: holding
+    address: 124
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r125
+    name: "CAREL Zadana przed rampa"
+    register_type: holding
+    address: 125
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz"
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r126
+    name: "CAREL Zadana po rampie"
+    register_type: holding
+    address: 126
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz"
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r132
+    name: "CAREL Czestotliwosc wirnika"
+    register_type: holding
+    address: 132
+    value_type: U_WORD
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    unit_of_measurement: "Hz"
+    filters:
+      - multiply: 0.1
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r134
+    name: "CAREL Tetnienia szyny DC"
+    register_type: holding
+    address: 134
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    unit_of_measurement: "V"
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r137
+    name: "CAREL Historia alarm 1"
+    register_type: holding
+    address: 137
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r138
+    name: "CAREL Historia alarm 2"
+    register_type: holding
+    address: 138
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r139
+    name: "CAREL Historia alarm 3"
+    register_type: holding
+    address: 139
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r140
+    name: "CAREL Historia alarm 4"
+    register_type: holding
+    address: 140
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r141
+    name: "CAREL Bootloader"
+    register_type: holding
+    address: 141
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r143
+    name: "CAREL Suma kontrolna firmware"
+    register_type: holding
+    address: 143
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r144
+    name: "CAREL Wersja regulacji silnika"
+    register_type: holding
+    address: 144
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r145
+    name: "CAREL Numer seryjny czesc 1"
+    register_type: holding
+    address: 145
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r146
+    name: "CAREL Numer seryjny czesc 2"
+    register_type: holding
+    address: 146
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r147
+    name: "CAREL Numer seryjny czesc 3"
+    register_type: holding
+    address: 147
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: modbus_controller
+    modbus_controller_id: carel_psd0
+    id: carel_r148
+    name: "CAREL Numer seryjny czesc 4"
+    register_type: holding
+    address: 148
+    value_type: U_WORD
+    accuracy_decimals: 0
+    entity_category: diagnostic
+binary_sensor:
+  - platform: template
+    name: "CAREL aktywny alarm"
+    device_class: problem
+    entity_category: diagnostic
+    lambda: |-
+      if (!id(carel_recent_reply) || !id(carel_alarm_raw).has_state()) return {};
+      return id(carel_alarm_raw).state != 0;
+  - platform: template
+    name: "CAREL STO blokada"
+    entity_category: diagnostic
+    lambda: |-
+      if (!id(carel_recent_reply) || !id(carel_status_raw).has_state()) return {};
+      return (uint16_t(id(carel_status_raw).state) & 1u) != 0;
+  - platform: template
+    name: "CAREL identyfikator niezgodny"
+    device_class: problem
+    entity_category: diagnostic
+    lambda: |-
+      if (!id(carel_recent_reply) || !id(carel_hw_id).has_state()) return {};
+      return id(carel_hw_id).state != 4022;
