@@ -1,0 +1,120 @@
+# AVERON Heat Pump Controller - commissioning only
+# KAmod ESP32-C3 DIN
+# No Modbus requests or actuator control in this version.
+esphome:
+  project:
+    name: averon.heatpump
+    version: "0.1.0"
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  baud_rate: 0
+
+api:
+  reboot_timeout: 0s
+
+wifi:
+  reboot_timeout: 0s
+
+# Provisional serial settings; verify against the CAREL unit.
+uart:
+  id: carel_uart
+  tx_pin: GPIO21
+  rx_pin: GPIO20
+  flow_control_pin: GPIO10
+  baud_rate: 19200
+  data_bits: 8
+  parity: NONE
+  stop_bits: 2
+
+modbus:
+  id: modbus_bus
+  uart_id: carel_uart
+
+i2c:
+  id: expansion_bus
+  sda: GPIO3
+  scl: GPIO2
+  frequency: 100kHz
+  scan: true
+
+# Internal only; no actions energize these outputs.
+# Keep all external loads disconnected during commissioning.
+switch:
+  - platform: gpio
+    id: out1
+    pin: GPIO7
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: out2
+    pin: GPIO6
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: out3
+    pin: GPIO5
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: out4
+    pin: GPIO4
+    internal: true
+    restore_mode: ALWAYS_OFF
+
+status_led:
+  pin:
+    number: GPIO8
+    inverted: true
+
+sensor:
+  - platform: wifi_signal
+    name: "WiFi RSSI"
+    update_interval: 30s
+    entity_category: diagnostic
+  - platform: uptime
+    name: "Czas pracy"
+    update_interval: 30s
+    entity_category: diagnostic
+  - platform: internal_temperature
+    name: "Temperatura procesora"
+    update_interval: 30s
+    entity_category: diagnostic
+
+text_sensor:
+  - platform: version
+    name: "Wersja ESPHome"
+    entity_category: diagnostic
+  - platform: template
+    name: "Wersja firmware AVERON"
+    lambda: |-
+      return {"0.1.0"};
+    update_interval: 60s
+    entity_category: diagnostic
+  - platform: wifi_info
+    ip_address:
+      name: "Adres IP"
+    ssid:
+      name: "Siec WiFi"
+    mac_address:
+      name: "Adres MAC"
+  - platform: template
+    name: "Stan kontrolera"
+    lambda: |-
+      return {"Tryb uruchomieniowy"};
+    update_interval: 30s
+
+binary_sensor:
+  - platform: status
+    name: "Status polaczenia"
+    entity_category: diagnostic
+
+button:
+  - platform: restart
+    name: "Restart kontrolera"
+    entity_category: config
