@@ -486,6 +486,12 @@ binary_sensor:
     device_class: problem
     entity_category: diagnostic
   - platform: template
+    name: "1-Wire blad inicjalizacji mostka"
+    device_class: problem
+    entity_category: diagnostic
+    lambda: |-
+      return id(averon_ow_hub).is_failed();
+  - platform: template
     name: "1-Wire brak miejsca na nowy ROM"
     device_class: problem
     entity_category: diagnostic
@@ -598,10 +604,10 @@ interval:
       - lambda: |-
           std::string present;
           {
-            const bool ok = id(expansion_bus).write(0x18, nullptr, 0) == i2c::ERROR_OK;
+            const bool ok = id(expansion_bus).write(${averon_ow_address}, nullptr, 0) == i2c::ERROR_OK;
             if (ok) id(seen_ds2482) = true;
             id(i2c_fault_ds2482).publish_state(!ok && (true || id(seen_ds2482)));
-            if (ok) { if (!present.empty()) present += ", "; present += "0x18"; }
+            if (ok) { if (!present.empty()) present += ", "; present += "${averon_ow_address}"; }
           }
           {
             const bool ok = id(expansion_bus).write(0x48, nullptr, 0) == i2c::ERROR_OK;
