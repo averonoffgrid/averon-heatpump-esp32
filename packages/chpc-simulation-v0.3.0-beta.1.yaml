@@ -369,7 +369,7 @@ interval:
               break;
             case 4:
               if (!runfb) go(7);
-              else if (!enabled || (requested != 0 && requested != mode) || (!requested && elapsed >= 600u)) go(5);
+              else if (!enabled || (!heating && !cooling && !dl) || (requested != 0 && requested != mode) || (!requested && elapsed >= 600u)) go(5);
               break;
             case 5:
               if (!runfb) { lock = 0; go(6); }
