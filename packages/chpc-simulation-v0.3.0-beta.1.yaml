@@ -1,0 +1,413 @@
+# AVERON CHPC-inspired functional simulation, v0.3.0-beta.1.
+# Based on concepts from Gonzho CHPC V1.6 and Waldek V2.0W.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ALL commands below are virtual. Never reference GPIO, I2C outputs or Modbus writes.
+# Historical timings and illustrative frequencies are NOT approved machine settings.
+globals:
+  - id: sim_state
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: sim_elapsed
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: sim_lock
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: sim_active_mode
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: sim_dhw_elapsed
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: sim_dhw_wait
+    type: uint32_t
+    restore_value: false
+    initial_value: '7200'
+  - id: sim_dhw_latch
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: sim_demand_latch
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: sim_eev_pos
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: sim_eev_timer
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: sim_integral
+    type: float
+    restore_value: false
+    initial_value: '0'
+number:
+  - platform: template
+    id: sim_top
+    name: "TEST Bufor gora"
+    min_value: 0
+    max_value: 70
+    step: 0.5
+    optimistic: true
+    restore_value: false
+    initial_value: 20
+    unit_of_measurement: "°C"
+  - platform: template
+    id: sim_bottom
+    name: "TEST Bufor dol"
+    min_value: 0
+    max_value: 70
+    step: 0.5
+    optimistic: true
+    restore_value: false
+    initial_value: 20
+    unit_of_measurement: "°C"
+  - platform: template
+    id: sim_dhw_temp
+    name: "TEST CWU temperatura"
+    min_value: 0
+    max_value: 70
+    step: 0.5
+    optimistic: true
+    restore_value: false
+    initial_value: 35
+    unit_of_measurement: "°C"
+  - platform: template
+    id: sim_co_set
+    name: "TEST CO nastawa"
+    min_value: 10
+    max_value: 55
+    step: 0.5
+    optimistic: true
+    restore_value: false
+    initial_value: 30
+    unit_of_measurement: "°C"
+  - platform: template
+    id: sim_cool_set
+    name: "TEST Chlodzenie nastawa"
+    min_value: 5
+    max_value: 30
+    step: 0.5
+    optimistic: true
+    restore_value: false
+    initial_value: 18
+    unit_of_measurement: "°C"
+  - platform: template
+    id: sim_dhw_set
+    name: "TEST CWU nastawa"
+    min_value: 30
+    max_value: 55
+    step: 0.5
+    optimistic: true
+    restore_value: false
+    initial_value: 40
+    unit_of_measurement: "°C"
+  - platform: template
+    id: sim_suction
+    name: "TEST Ssanie"
+    min_value: -40
+    max_value: 60
+    step: 0.5
+    optimistic: true
+    restore_value: false
+    initial_value: 9
+    unit_of_measurement: "°C"
+  - platform: template
+    id: sim_sat
+    name: "TEST Temperatura nasycenia LP"
+    min_value: -40
+    max_value: 60
+    step: 0.5
+    optimistic: true
+    restore_value: false
+    initial_value: 5
+    unit_of_measurement: "°C"
+  - platform: template
+    id: sim_sh_set
+    name: "TEST Przegrzanie nastawa"
+    min_value: 1
+    max_value: 15
+    step: 0.5
+    optimistic: true
+    restore_value: false
+    initial_value: 4
+    unit_of_measurement: "K"
+  - platform: template
+    id: sim_hz_min
+    name: "TEST Minimalna czestotliwosc"
+    min_value: 1
+    max_value: 200
+    step: 1
+    optimistic: true
+    restore_value: false
+    initial_value: 30
+    unit_of_measurement: "Hz"
+  - platform: template
+    id: sim_hz_max
+    name: "TEST Maksymalna czestotliwosc"
+    min_value: 1
+    max_value: 300
+    step: 1
+    optimistic: true
+    restore_value: false
+    initial_value: 90
+    unit_of_measurement: "Hz"
+  - platform: template
+    id: sim_speed
+    name: "TEST Przyspieszenie czasu"
+    min_value: 1
+    max_value: 60
+    step: 1
+    optimistic: true
+    restore_value: false
+    initial_value: 10
+switch:
+  - platform: template
+    id: sim_enable
+    name: "TEST Zezwolenie symulacji"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: sim_dhw_enable
+    name: "TEST Zezwolenie CWU"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: sim_buffer
+    name: "TEST Tryb bufora"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: sim_flow
+    name: "TEST Potwierdzenie przeplywu studni"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: sim_hotflow
+    name: "TEST Potwierdzenie przeplywu odbiornika"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: sim_valve
+    name: "TEST Potwierdzenie pozycji zaworu"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: sim_eev_ready
+    name: "TEST Potwierdzenie gotowosci EEV"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: sim_runfb
+    name: "TEST Potwierdzenie RUN falownika"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: sim_fault_input
+    name: "TEST Wymuszenie awarii"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+select:
+  - platform: template
+    id: sim_mode_select
+    name: "TEST Tryb pracy"
+    options:
+      - "OFF"
+      - "CO"
+      - "Chlodzenie"
+    initial_option: "OFF"
+    optimistic: true
+    restore_value: false
+
+sensor:
+  - platform: template
+    id: sim_capacity
+    name: "TEST Zadana wydajnosc"
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    id: sim_freq
+    name: "TEST Zadana czestotliwosc"
+    unit_of_measurement: "Hz"
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    id: sim_sh
+    name: "TEST Przegrzanie"
+    unit_of_measurement: "K"
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    id: sim_eev_out
+    name: "TEST Pozycja EEV model"
+    unit_of_measurement: "kroki"
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    id: sim_elapsed_out
+    name: "TEST Czas w stanie"
+    unit_of_measurement: "s"
+    accuracy_decimals: 0
+    update_interval: never
+binary_sensor:
+  - platform: template
+    id: sim_pump
+    name: "TEST Zadanie pompy obiegowej"
+  - platform: template
+    id: sim_request
+    name: "TEST Zadanie RUN CAREL"
+  - platform: template
+    id: sim_trip
+    name: "TEST Awaria zatrzaskowa"
+    device_class: problem
+  - platform: template
+    name: "AVERON Blokada sterowania fizycznego"
+    device_class: problem
+    entity_category: diagnostic
+    lambda: |-
+      return true;
+
+text_sensor:
+  - platform: template
+    id: sim_state_out
+    name: "TEST Stan automatu"
+    update_interval: never
+  - platform: template
+    id: sim_mode_out
+    name: "TEST Aktywny tryb"
+    update_interval: never
+
+button:
+  - platform: template
+    name: "TEST Kasuj awarie"
+    on_press:
+      - lambda: |-
+          if (!id(sim_enable).state && !id(sim_fault_input).state && !id(sim_runfb).state) {
+            id(sim_state) = 0;
+            id(sim_elapsed) = 0;
+            id(sim_lock) = 0;
+            id(sim_active_mode) = 0;
+            id(sim_eev_pos) = 0;
+            id(sim_integral) = 0;
+          }
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          // states: 0 LOCKOUT, 1 IDLE, 2 PREPARE, 3 START, 4 RUN,
+          // 5 STOP, 6 POSTRUN, 7 FAULT. All feedback is simulated.
+          const uint32_t dt = uint32_t(id(sim_speed).state);
+          auto &s = id(sim_state);
+          auto &elapsed = id(sim_elapsed);
+          auto &lock = id(sim_lock);
+          elapsed += dt;
+          lock = std::min<uint32_t>(900u, lock + dt);
+          auto go = [&](int next) { s = next; elapsed = 0; };
+          const bool enabled = id(sim_enable).state;
+          const bool flows = id(sim_flow).state && id(sim_hotflow).state;
+          const bool ready = id(sim_valve).state && id(sim_eev_ready).state;
+          const bool runfb = id(sim_runfb).state;
+          const bool fail = id(sim_fault_input).state;
+          const bool dhw = id(sim_dhw_enable).state;
+          const float cwu = id(sim_dhw_temp).state;
+          const float top = id(sim_top).state, bottom = id(sim_bottom).state;
+          const float co = id(sim_co_set).state, cool = id(sim_cool_set).state;
+          const float target_dhw = id(sim_dhw_set).state;
+          const float sh = id(sim_suction).state - id(sim_sat).state;
+          const bool cooling = id(sim_mode_select).state == "Chlodzenie";
+          const bool heating = id(sim_mode_select).state == "CO";
+          auto &dl = id(sim_dhw_latch);
+          if (!dl) id(sim_dhw_wait) = std::min<uint32_t>(7200u, id(sim_dhw_wait) + dt);
+          if (dl && (!dhw || cwu >= target_dhw + 2 || id(sim_dhw_elapsed) >= 3600u)) {
+            dl = false; id(sim_dhw_wait) = 0;
+          }
+          if (!dl && dhw && (cwu < 32 || (id(sim_dhw_wait) >= 7200 && cwu < target_dhw - 2))) {
+            dl = true; id(sim_dhw_elapsed) = 0;
+          }
+          if (dl && s == 4 && id(sim_active_mode) == 3) id(sim_dhw_elapsed) += dt;
+          auto &demand = id(sim_demand_latch);
+          const float stop_temp = id(sim_buffer).state ? bottom : top;
+          if (!heating && !cooling) demand = false;
+          else if (heating) {
+            if (top < co - 0.5f) demand = true;
+            if (stop_temp >= co) demand = false;
+          } else {
+            if (top > cool + 0.5f) demand = true;
+            if (stop_temp <= cool) demand = false;
+          }
+          int requested = dl ? 3 : demand ? (heating ? 1 : cooling ? 2 : 0) : 0;
+          if (!enabled) requested = 0;
+          auto &mode = id(sim_active_mode);
+          const bool hz_ok = id(sim_hz_max).state >= id(sim_hz_min).state;
+          if (fail || !hz_ok || (runfb && (s == 0 || s == 1 || s == 2 || s == 6))) go(7);
+          if ((s == 3 || s == 4) && (!flows || !ready)) go(7);
+          switch (s) {
+            case 0:
+              if (lock >= 900u && !runfb) go(1);
+              break;
+            case 1:
+              if (requested && !runfb) { mode = requested; id(sim_eev_pos) = 50; go(2); }
+              break;
+            case 2:
+              if (requested != mode) { go(6); break; }
+              if (elapsed >= 45u && flows && ready && !runfb) go(3);
+              else if (elapsed >= 120u) go(7);
+              break;
+            case 3:
+              if (requested != mode) go(5);
+              else if (runfb) { id(sim_integral) = 0; id(sim_eev_pos) = 70; go(4); }
+              else if (elapsed >= 30u) go(7);
+              break;
+            case 4:
+              if (!runfb) go(7);
+              else if (!enabled || (requested != 0 && requested != mode) || (!requested && elapsed >= 600u)) go(5);
+              break;
+            case 5:
+              if (!runfb) { lock = 0; go(6); }
+              else if (elapsed >= 60u) go(7);
+              break;
+            case 6:
+              if (elapsed >= 60u && !runfb) { mode = 0; id(sim_eev_pos) = 0; go(0); }
+              break;
+            case 7: break;
+            default: go(7);
+          }
+          float pct = 0, hz = 0;
+          if (s == 3) { pct = 1; hz = id(sim_hz_min).state; }
+          if (s == 4) {
+            const float err = mode == 3 ? target_dhw - cwu : mode == 2 ? top - cool : co - top;
+            auto &integral = id(sim_integral);
+            const float candidate = fmaxf(0, fminf(100, integral + 0.02f * err * dt));
+            const float unsat = 12.0f * err + candidate;
+            if ((unsat > 0 && unsat < 100) || (unsat >= 100 && err < 0) || (unsat <= 0 && err > 0)) integral = candidate;
+            pct = fmaxf(1, fminf(100, 12.0f * err + integral));
+            hz = id(sim_hz_min).state + (id(sim_hz_max).state - id(sim_hz_min).state) * (pct - 1) / 99.0f;
+            // Illustrative hysteresis derived from CHPC W: 4/7 s, 0.6 K.
+            auto &timer = id(sim_eev_timer);
+            timer += dt;
+            const float e = sh - id(sim_sh_set).state;
+            if (e < -0.6f && timer >= 4u) { id(sim_eev_pos) = std::max(70, id(sim_eev_pos)-1); timer = 0; }
+            if (e > 0.6f && timer >= 7u) { id(sim_eev_pos) = std::min(500, id(sim_eev_pos)+1); timer = 0; }
+          } else { id(sim_eev_timer) = 0; }
+          if ((s == 0 || s == 1) && !runfb) id(sim_eev_pos) = 0;
+          id(sim_capacity).publish_state(pct);
+          id(sim_freq).publish_state(hz);
+          id(sim_sh).publish_state(sh);
+          id(sim_eev_out).publish_state(id(sim_eev_pos));
+          id(sim_elapsed_out).publish_state(elapsed);
+          id(sim_pump).publish_state(s >= 2 && s <= 6 || (s == 7 && runfb));
+          id(sim_request).publish_state(s == 3 || s == 4);
+          id(sim_trip).publish_state(s == 7);
+          const char *names[] = {"LOCKOUT", "IDLE", "PREPARE", "START_REQUEST", "RUN", "STOP_REQUEST", "POSTRUN", "FAULT"};
+          const char *modes[] = {"OFF", "CO", "Chlodzenie", "CWU"};
+          id(sim_state_out).publish_state(names[s]);
+          id(sim_mode_out).publish_state(modes[mode]);
