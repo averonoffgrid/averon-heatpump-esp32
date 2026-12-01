@@ -1,0 +1,211 @@
+# Assign water-side CHPC temperature roles to enrolled DS18B20 slots.
+# Role selections persist; 0 means unassigned. No role is used for physical control.
+number:
+  - platform: template
+    id: role_tci
+    name: "Tci woda ze studni numer czujnika 1-Wire"
+    entity_category: config
+    min_value: 0
+    max_value: 16
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: role_tco
+    name: "Tco woda zrzutowa numer czujnika 1-Wire"
+    entity_category: config
+    min_value: 0
+    max_value: 16
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: role_thi
+    name: "Thi powrot CO numer czujnika 1-Wire"
+    entity_category: config
+    min_value: 0
+    max_value: 16
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: role_tho
+    name: "Tho zasilanie CO numer czujnika 1-Wire"
+    entity_category: config
+    min_value: 0
+    max_value: 16
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: role_ttarget
+    name: "Ttarget bufor gora numer czujnika 1-Wire"
+    entity_category: config
+    min_value: 0
+    max_value: 16
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: role_ts2
+    name: "Ts2 bufor dol numer czujnika 1-Wire"
+    entity_category: config
+    min_value: 0
+    max_value: 16
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: role_tcwu
+    name: "Tcwu zasobnik CWU numer czujnika 1-Wire"
+    entity_category: config
+    min_value: 0
+    max_value: 16
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: role_touter
+    name: "Touter temperatura zewnetrzna numer czujnika 1-Wire"
+    entity_category: config
+    min_value: 0
+    max_value: 16
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+sensor:
+  - platform: template
+    name: "Tci woda ze studni"
+    id: meas_tci
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      sensor::Sensor *temps[] = {id(ow_temp_01), id(ow_temp_02), id(ow_temp_03), id(ow_temp_04), id(ow_temp_05), id(ow_temp_06), id(ow_temp_07), id(ow_temp_08), id(ow_temp_09), id(ow_temp_10), id(ow_temp_11), id(ow_temp_12), id(ow_temp_13), id(ow_temp_14), id(ow_temp_15), id(ow_temp_16)};
+      binary_sensor::BinarySensor *faults[] = {id(ow_fault_01), id(ow_fault_02), id(ow_fault_03), id(ow_fault_04), id(ow_fault_05), id(ow_fault_06), id(ow_fault_07), id(ow_fault_08), id(ow_fault_09), id(ow_fault_10), id(ow_fault_11), id(ow_fault_12), id(ow_fault_13), id(ow_fault_14), id(ow_fault_15), id(ow_fault_16)};
+      const int i = int(id(role_tci).state) - 1;
+      if (i < 0 || i >= 16 || !faults[i]->has_state() || faults[i]->state) return NAN;
+      return temps[i]->state;
+  - platform: template
+    name: "Tco woda zrzutowa"
+    id: meas_tco
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      sensor::Sensor *temps[] = {id(ow_temp_01), id(ow_temp_02), id(ow_temp_03), id(ow_temp_04), id(ow_temp_05), id(ow_temp_06), id(ow_temp_07), id(ow_temp_08), id(ow_temp_09), id(ow_temp_10), id(ow_temp_11), id(ow_temp_12), id(ow_temp_13), id(ow_temp_14), id(ow_temp_15), id(ow_temp_16)};
+      binary_sensor::BinarySensor *faults[] = {id(ow_fault_01), id(ow_fault_02), id(ow_fault_03), id(ow_fault_04), id(ow_fault_05), id(ow_fault_06), id(ow_fault_07), id(ow_fault_08), id(ow_fault_09), id(ow_fault_10), id(ow_fault_11), id(ow_fault_12), id(ow_fault_13), id(ow_fault_14), id(ow_fault_15), id(ow_fault_16)};
+      const int i = int(id(role_tco).state) - 1;
+      if (i < 0 || i >= 16 || !faults[i]->has_state() || faults[i]->state) return NAN;
+      return temps[i]->state;
+  - platform: template
+    name: "Thi powrot CO"
+    id: meas_thi
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      sensor::Sensor *temps[] = {id(ow_temp_01), id(ow_temp_02), id(ow_temp_03), id(ow_temp_04), id(ow_temp_05), id(ow_temp_06), id(ow_temp_07), id(ow_temp_08), id(ow_temp_09), id(ow_temp_10), id(ow_temp_11), id(ow_temp_12), id(ow_temp_13), id(ow_temp_14), id(ow_temp_15), id(ow_temp_16)};
+      binary_sensor::BinarySensor *faults[] = {id(ow_fault_01), id(ow_fault_02), id(ow_fault_03), id(ow_fault_04), id(ow_fault_05), id(ow_fault_06), id(ow_fault_07), id(ow_fault_08), id(ow_fault_09), id(ow_fault_10), id(ow_fault_11), id(ow_fault_12), id(ow_fault_13), id(ow_fault_14), id(ow_fault_15), id(ow_fault_16)};
+      const int i = int(id(role_thi).state) - 1;
+      if (i < 0 || i >= 16 || !faults[i]->has_state() || faults[i]->state) return NAN;
+      return temps[i]->state;
+  - platform: template
+    name: "Tho zasilanie CO"
+    id: meas_tho
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      sensor::Sensor *temps[] = {id(ow_temp_01), id(ow_temp_02), id(ow_temp_03), id(ow_temp_04), id(ow_temp_05), id(ow_temp_06), id(ow_temp_07), id(ow_temp_08), id(ow_temp_09), id(ow_temp_10), id(ow_temp_11), id(ow_temp_12), id(ow_temp_13), id(ow_temp_14), id(ow_temp_15), id(ow_temp_16)};
+      binary_sensor::BinarySensor *faults[] = {id(ow_fault_01), id(ow_fault_02), id(ow_fault_03), id(ow_fault_04), id(ow_fault_05), id(ow_fault_06), id(ow_fault_07), id(ow_fault_08), id(ow_fault_09), id(ow_fault_10), id(ow_fault_11), id(ow_fault_12), id(ow_fault_13), id(ow_fault_14), id(ow_fault_15), id(ow_fault_16)};
+      const int i = int(id(role_tho).state) - 1;
+      if (i < 0 || i >= 16 || !faults[i]->has_state() || faults[i]->state) return NAN;
+      return temps[i]->state;
+  - platform: template
+    name: "Ttarget bufor gora"
+    id: meas_ttarget
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      sensor::Sensor *temps[] = {id(ow_temp_01), id(ow_temp_02), id(ow_temp_03), id(ow_temp_04), id(ow_temp_05), id(ow_temp_06), id(ow_temp_07), id(ow_temp_08), id(ow_temp_09), id(ow_temp_10), id(ow_temp_11), id(ow_temp_12), id(ow_temp_13), id(ow_temp_14), id(ow_temp_15), id(ow_temp_16)};
+      binary_sensor::BinarySensor *faults[] = {id(ow_fault_01), id(ow_fault_02), id(ow_fault_03), id(ow_fault_04), id(ow_fault_05), id(ow_fault_06), id(ow_fault_07), id(ow_fault_08), id(ow_fault_09), id(ow_fault_10), id(ow_fault_11), id(ow_fault_12), id(ow_fault_13), id(ow_fault_14), id(ow_fault_15), id(ow_fault_16)};
+      const int i = int(id(role_ttarget).state) - 1;
+      if (i < 0 || i >= 16 || !faults[i]->has_state() || faults[i]->state) return NAN;
+      return temps[i]->state;
+  - platform: template
+    name: "Ts2 bufor dol"
+    id: meas_ts2
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      sensor::Sensor *temps[] = {id(ow_temp_01), id(ow_temp_02), id(ow_temp_03), id(ow_temp_04), id(ow_temp_05), id(ow_temp_06), id(ow_temp_07), id(ow_temp_08), id(ow_temp_09), id(ow_temp_10), id(ow_temp_11), id(ow_temp_12), id(ow_temp_13), id(ow_temp_14), id(ow_temp_15), id(ow_temp_16)};
+      binary_sensor::BinarySensor *faults[] = {id(ow_fault_01), id(ow_fault_02), id(ow_fault_03), id(ow_fault_04), id(ow_fault_05), id(ow_fault_06), id(ow_fault_07), id(ow_fault_08), id(ow_fault_09), id(ow_fault_10), id(ow_fault_11), id(ow_fault_12), id(ow_fault_13), id(ow_fault_14), id(ow_fault_15), id(ow_fault_16)};
+      const int i = int(id(role_ts2).state) - 1;
+      if (i < 0 || i >= 16 || !faults[i]->has_state() || faults[i]->state) return NAN;
+      return temps[i]->state;
+  - platform: template
+    name: "Tcwu zasobnik CWU"
+    id: meas_tcwu
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      sensor::Sensor *temps[] = {id(ow_temp_01), id(ow_temp_02), id(ow_temp_03), id(ow_temp_04), id(ow_temp_05), id(ow_temp_06), id(ow_temp_07), id(ow_temp_08), id(ow_temp_09), id(ow_temp_10), id(ow_temp_11), id(ow_temp_12), id(ow_temp_13), id(ow_temp_14), id(ow_temp_15), id(ow_temp_16)};
+      binary_sensor::BinarySensor *faults[] = {id(ow_fault_01), id(ow_fault_02), id(ow_fault_03), id(ow_fault_04), id(ow_fault_05), id(ow_fault_06), id(ow_fault_07), id(ow_fault_08), id(ow_fault_09), id(ow_fault_10), id(ow_fault_11), id(ow_fault_12), id(ow_fault_13), id(ow_fault_14), id(ow_fault_15), id(ow_fault_16)};
+      const int i = int(id(role_tcwu).state) - 1;
+      if (i < 0 || i >= 16 || !faults[i]->has_state() || faults[i]->state) return NAN;
+      return temps[i]->state;
+  - platform: template
+    name: "Touter temperatura zewnetrzna"
+    id: meas_touter
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      sensor::Sensor *temps[] = {id(ow_temp_01), id(ow_temp_02), id(ow_temp_03), id(ow_temp_04), id(ow_temp_05), id(ow_temp_06), id(ow_temp_07), id(ow_temp_08), id(ow_temp_09), id(ow_temp_10), id(ow_temp_11), id(ow_temp_12), id(ow_temp_13), id(ow_temp_14), id(ow_temp_15), id(ow_temp_16)};
+      binary_sensor::BinarySensor *faults[] = {id(ow_fault_01), id(ow_fault_02), id(ow_fault_03), id(ow_fault_04), id(ow_fault_05), id(ow_fault_06), id(ow_fault_07), id(ow_fault_08), id(ow_fault_09), id(ow_fault_10), id(ow_fault_11), id(ow_fault_12), id(ow_fault_13), id(ow_fault_14), id(ow_fault_15), id(ow_fault_16)};
+      const int i = int(id(role_touter).state) - 1;
+      if (i < 0 || i >= 16 || !faults[i]->has_state() || faults[i]->state) return NAN;
+      return temps[i]->state;
+binary_sensor:
+  - platform: template
+    name: "1-Wire zduplikowane przypisanie roli"
+    device_class: problem
+    entity_category: diagnostic
+    lambda: |-
+      const int roles[] = {int(id(role_tci).state), int(id(role_tco).state), int(id(role_thi).state), int(id(role_tho).state), int(id(role_ttarget).state), int(id(role_ts2).state), int(id(role_tcwu).state), int(id(role_touter).state)};
+      uint32_t used = 0;
+      for (int r : roles) {
+        if (r <= 0 || r > 16) continue;
+        const uint32_t bit = 1u << (r-1);
+        if (used & bit) return true;
+        used |= bit;
+      }
+      return false;
