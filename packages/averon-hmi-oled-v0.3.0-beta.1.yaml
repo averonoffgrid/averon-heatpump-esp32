@@ -1,0 +1,350 @@
+# AVERON local OLED HMI / bench beta. No physical actuator controls.
+# Adafruit 4741 SSD1327 I2C 0x3D, Adafruit 4991 seesaw 0x36.
+# Requires all existing v0.3.0-beta.1 packages. Keep I2C at 100 kHz initially.
+globals:
+  - id: hmi_page
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: hmi_item
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: hmi_edit
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hmi_awake
+    type: bool
+    restore_value: false
+    initial_value: 'true'
+  - id: hmi_dirty
+    type: bool
+    restore_value: false
+    initial_value: 'true'
+  - id: hmi_last_action
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hmi_last_draw
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hmi_encoder_ready
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hmi_last_pos
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hmi_raw_down
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hmi_down
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hmi_changed_at
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hmi_pressed_at
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hmi_long_done
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hmi_fault_count
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
+  - id: hmi_direction
+    type: int
+    restore_value: false
+    initial_value: '1'
+font:
+  - file: "gfonts://Roboto Mono"
+    id: hmi_small
+    size: 11
+  - file: "gfonts://Roboto Mono"
+    id: hmi_normal
+    size: 14
+  - file: "gfonts://Roboto Mono"
+    id: hmi_big
+    size: 30
+binary_sensor:
+  - platform: template
+    id: hmi_oled_fault
+    name: "I2C OLED blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+  - platform: template
+    id: hmi_encoder_fault
+    name: "I2C Encoder blad komunikacji"
+    device_class: problem
+    entity_category: diagnostic
+switch:
+  - platform: template
+    name: "OLED odwroc kierunek enkodera"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_on_action:
+      - lambda: 'id(hmi_direction) = -1;'
+    turn_off_action:
+      - lambda: 'id(hmi_direction) = 1;'
+display:
+  - platform: ssd1327_i2c
+    id: averon_oled
+    i2c_id: expansion_bus
+    address: 0x3D
+    model: "SSD1327_128X128"
+    brightness: 70%
+    update_interval: never
+    lambda: |-
+      auto white = Color(255,255,255);
+      auto black = Color(0,0,0);
+      auto text = [&](int x,int y,const char *s) { it.print(x,y,id(hmi_small),s); };
+      auto head = [&](const char *s) { it.print(64,0,id(hmi_normal),TextAlign::TOP_CENTER,s); it.horizontal_line(0,18,128); };
+      auto row = [&](int y,const char *label,float v,const char *unit) {
+        text(2,y,label);
+        if (std::isfinite(v)) it.printf(126,y,id(hmi_small),TextAlign::TOP_RIGHT,"%.1f%s",v,unit);
+        else it.print(126,y,id(hmi_small),TextAlign::TOP_RIGHT,"--");
+      };
+      auto fault = [&](int y,const char *s,bool bad) {
+        it.rectangle(2,y+2,9,9);
+        if (bad) it.filled_rectangle(4,y+4,5,5);
+        text(15,y,s);
+        it.print(126,y,id(hmi_small),TextAlign::TOP_RIGHT,bad?"ERR":"OK");
+      };
+      switch(id(hmi_page)) {
+       case 0:
+        head("AVERON");
+        text(2,22,"POMIAR CO");
+        if (std::isfinite(id(meas_tho).state)) it.printf(64,34,id(hmi_big),TextAlign::TOP_CENTER,"%.1f",id(meas_tho).state);
+        else it.print(64,34,id(hmi_big),TextAlign::TOP_CENTER,"--.-");
+        it.print(126,65,id(hmi_small),TextAlign::TOP_RIGHT,"C");
+        row(81,"Powrot",id(meas_thi).state,"C");
+        row(96,"CWU",id(meas_tcwu).state,"C");
+        text(2,113,"BLOKADA FIZ.");
+        break;
+       case 1:
+        head("HYDRAULIKA");
+        row(23,"Studnia",id(meas_tci).state,"C");
+        row(40,"Zrzut",id(meas_tco).state,"C");
+        row(57,"CO wej.",id(meas_thi).state,"C");
+        row(74,"CO wyj.",id(meas_tho).state,"C");
+        row(91,"Bufor G",id(meas_ttarget).state,"C");
+        row(108,"Bufor D",id(meas_ts2).state,"C");
+        break;
+       case 2:
+        head("CAREL");
+        if (!id(carel_link_ok).has_state() || !id(carel_link_ok).state) {
+          it.print(64,43,id(hmi_normal),TextAlign::TOP_CENTER,"BRAK");
+          it.print(64,63,id(hmi_normal),TextAlign::TOP_CENTER,"RS485");
+        } else {
+          row(23,"Silnik",id(carel_frequency).state,"Hz");
+          row(40,"Prad",id(carel_current).state,"A");
+          row(57,"Moc",id(carel_power).state,"kW");
+          row(74,"Szyna DC",id(carel_dc_voltage).state,"V");
+          row(91,"Temp.",id(carel_temperature).state,"C");
+          row(108,"Alarm",id(carel_alarm_raw).state,"");
+        }
+        break;
+       case 3:
+        head("DIAGNOSTYKA");
+        fault(23,"CAREL",!id(carel_link_ok).has_state()||!id(carel_link_ok).state);
+        fault(40,"DS2482",!id(i2c_fault_ds2482).has_state()||id(i2c_fault_ds2482).state);
+        fault(57,"ADS1115",!id(i2c_fault_ads1).has_state()||id(i2c_fault_ads1).state);
+        fault(74,"MCP23017",!id(i2c_fault_mcp).has_state()||id(i2c_fault_mcp).state);
+        fault(91,"Enkoder",!id(hmi_encoder_fault).has_state()||id(hmi_encoder_fault).state);
+        row(108,"ROM",id(ow_count).state,"");
+        break;
+       case 4:
+        head("SYMULACJA");
+        it.printf(2,23,id(hmi_small),"%s",id(sim_state_out).state.c_str());
+        row(40,"Zadana",id(sim_freq).state,"Hz");
+        row(57,"Wydajn.",id(sim_capacity).state,"%");
+        row(74,"SH model",id(sim_sh).state,"K");
+        row(91,"EEV kroki",id(sim_eev_out).state,"");
+        text(2,111,"TYLKO TEST");
+        break;
+       case 5: {
+        head(id(hmi_edit)?"EDYCJA TEST":"MENU");
+        const char *labels[] = {"CO nastawa", "CWU nastawa", "Chlodz. nastawa", "SH nastawa", "Min Hz", "Max Hz", "Bufor gora", "Bufor dol", "CWU model", "Ssanie model", "Nasycenie LP", "Czas x", "Tryb TEST", "CWU zezwolenie", "Tryb bufora", "Przeplyw studni", "Przeplyw CO", "Pozycja zaworu", "EEV gotowy", "RUN potwierdz", "Wymus awarie", "Symulacja ON", "Tci studnia", "Tco zrzut", "Thi powrot", "Tho zasilanie", "Bufor gora ROM", "Bufor dol ROM", "CWU ROM", "Zewn. ROM", "Kasuj TEST", "Powrot"};
+        int start = std::max(0,std::min(29,id(hmi_item)-1));
+        for (int j=0;j<3;j++) {
+          int i=start+j, y=22+j*30;
+          bool sel=i==id(hmi_item);
+          if(sel) it.filled_rectangle(0,y,128,29,white);
+          auto color=sel?black:white;
+          it.print(3,y+1,id(hmi_small),color,labels[i]);
+          char buf[24]={};
+          switch(i) {
+      case 0: snprintf(buf, sizeof(buf), "%.1f C", id(sim_co_set).state); break;
+      case 1: snprintf(buf, sizeof(buf), "%.1f C", id(sim_dhw_set).state); break;
+      case 2: snprintf(buf, sizeof(buf), "%.1f C", id(sim_cool_set).state); break;
+      case 3: snprintf(buf, sizeof(buf), "%.1f K", id(sim_sh_set).state); break;
+      case 4: snprintf(buf, sizeof(buf), "%.0f Hz", id(sim_hz_min).state); break;
+      case 5: snprintf(buf, sizeof(buf), "%.0f Hz", id(sim_hz_max).state); break;
+      case 6: snprintf(buf, sizeof(buf), "%.1f C", id(sim_top).state); break;
+      case 7: snprintf(buf, sizeof(buf), "%.1f C", id(sim_bottom).state); break;
+      case 8: snprintf(buf, sizeof(buf), "%.1f C", id(sim_dhw_temp).state); break;
+      case 9: snprintf(buf, sizeof(buf), "%.1f C", id(sim_suction).state); break;
+      case 10: snprintf(buf, sizeof(buf), "%.1f C", id(sim_sat).state); break;
+      case 11: snprintf(buf, sizeof(buf), "%.0f ", id(sim_speed).state); break;
+      case 12: snprintf(buf, sizeof(buf), "%s", id(sim_mode_select).current_option() == "CO" ? "CO" : id(sim_mode_select).current_option() == "Chlodzenie" ? "CHLOD" : "OFF"); break;
+      case 13: snprintf(buf, sizeof(buf), "%s", id(sim_dhw_enable).state ? "ON" : "OFF"); break;
+      case 14: snprintf(buf, sizeof(buf), "%s", id(sim_buffer).state ? "ON" : "OFF"); break;
+      case 15: snprintf(buf, sizeof(buf), "%s", id(sim_flow).state ? "ON" : "OFF"); break;
+      case 16: snprintf(buf, sizeof(buf), "%s", id(sim_hotflow).state ? "ON" : "OFF"); break;
+      case 17: snprintf(buf, sizeof(buf), "%s", id(sim_valve).state ? "ON" : "OFF"); break;
+      case 18: snprintf(buf, sizeof(buf), "%s", id(sim_eev_ready).state ? "ON" : "OFF"); break;
+      case 19: snprintf(buf, sizeof(buf), "%s", id(sim_runfb).state ? "ON" : "OFF"); break;
+      case 20: snprintf(buf, sizeof(buf), "%s", id(sim_fault_input).state ? "ON" : "OFF"); break;
+      case 21: snprintf(buf, sizeof(buf), "%s", id(sim_enable).state ? "ON" : "OFF"); break;
+      case 22: snprintf(buf, sizeof(buf), "%.0f ROM", id(role_tci).state); break;
+      case 23: snprintf(buf, sizeof(buf), "%.0f ROM", id(role_tco).state); break;
+      case 24: snprintf(buf, sizeof(buf), "%.0f ROM", id(role_thi).state); break;
+      case 25: snprintf(buf, sizeof(buf), "%.0f ROM", id(role_tho).state); break;
+      case 26: snprintf(buf, sizeof(buf), "%.0f ROM", id(role_ttarget).state); break;
+      case 27: snprintf(buf, sizeof(buf), "%.0f ROM", id(role_ts2).state); break;
+      case 28: snprintf(buf, sizeof(buf), "%.0f ROM", id(role_tcwu).state); break;
+      case 29: snprintf(buf, sizeof(buf), "%.0f ROM", id(role_touter).state); break;
+      case 30: snprintf(buf, sizeof(buf), "przytrzymaj"); break;
+      case 31: snprintf(buf, sizeof(buf), "<"); break;
+          }
+          it.print(124,y+13,id(hmi_normal),color,TextAlign::TOP_RIGHT,buf);
+        }
+        it.printf(64,114,id(hmi_small),TextAlign::TOP_CENTER,"%d/%d",id(hmi_item)+1,32);
+        break;
+       }
+      }
+interval:
+  - interval: 100ms
+    then:
+      - lambda: |-
+          const uint32_t now = millis();
+          auto &bus = id(expansion_bus);
+          auto write = [&](const uint8_t *p,size_t n) { return bus.write(0x36,p,n)==i2c::ERROR_OK; };
+          auto read = [&](uint8_t module,uint8_t reg,uint8_t *out,size_t n) {
+            uint8_t cmd[2]={module,reg};
+            if (!write(cmd,2)) return false;
+            delayMicroseconds(1000);
+            return bus.read(0x36,out,n)==i2c::ERROR_OK;
+          };
+          auto setup_pin = [&]() {
+            // seesaw GPIO24 input with pull-up; big endian 32-bit mask.
+            const uint8_t dir[]={0x01,0x03,0x01,0,0,0};
+            const uint8_t pull[]={0x01,0x0B,0x01,0,0,0};
+            const uint8_t high[]={0x01,0x05,0x01,0,0,0};
+            return write(dir,sizeof(dir)) && write(high,sizeof(high)) && write(pull,sizeof(pull));
+          };
+          if (!id(hmi_encoder_ready) && !setup_pin()) {
+            id(hmi_encoder_fault).publish_state(true);
+            return;
+          }
+          uint8_t p[4], g[4];
+          if (!read(0x11,0x30,p,4) || !read(0x01,0x04,g,4)) {
+            id(hmi_encoder_ready)=false;
+            id(hmi_down)=false;
+            id(hmi_long_done)=true;
+            id(hmi_encoder_fault).publish_state(true);
+            return;
+          }
+          id(hmi_encoder_fault).publish_state(false);
+          uint32_t pos=(uint32_t(p[0])<<24)|(uint32_t(p[1])<<16)|(uint32_t(p[2])<<8)|p[3];
+          bool down=(g[0]&1)==0;
+          if (!id(hmi_encoder_ready)) {
+            id(hmi_encoder_ready)=true; id(hmi_last_pos)=pos;
+            id(hmi_raw_down)=down; id(hmi_down)=down; id(hmi_changed_at)=now;
+            id(hmi_long_done)=down; return;
+          }
+          auto wake = [&]() {
+            id(hmi_last_action)=now; id(hmi_dirty)=true;
+            bool was=id(hmi_awake); id(hmi_awake)=true; return !was;
+          };
+          int32_t delta=static_cast<int32_t>(pos-id(hmi_last_pos));
+          id(hmi_last_pos)=pos;
+          if(delta && !wake()) {
+            int d=std::max(-8,std::min(8,int(delta)))*id(hmi_direction);
+            if(id(hmi_page)!=5) id(hmi_page)=(id(hmi_page)+d%5+5)%5;
+            else if(!id(hmi_edit)) id(hmi_item)=(id(hmi_item)+d%32+32)%32;
+            else {
+              switch(id(hmi_item)) {
+          case 0: { float v = id(sim_co_set).state; if (std::isfinite(v)) { auto call = id(sim_co_set).make_call(); call.set_value(std::max(10.0f, std::min(55.0f, v + d * .5f))); call.perform(); } break; }
+          case 1: { float v = id(sim_dhw_set).state; if (std::isfinite(v)) { auto call = id(sim_dhw_set).make_call(); call.set_value(std::max(30.0f, std::min(55.0f, v + d * .5f))); call.perform(); } break; }
+          case 2: { float v = id(sim_cool_set).state; if (std::isfinite(v)) { auto call = id(sim_cool_set).make_call(); call.set_value(std::max(5.0f, std::min(30.0f, v + d * .5f))); call.perform(); } break; }
+          case 3: { float v = id(sim_sh_set).state; if (std::isfinite(v)) { auto call = id(sim_sh_set).make_call(); call.set_value(std::max(1.0f, std::min(15.0f, v + d * .5f))); call.perform(); } break; }
+          case 4: { float v = id(sim_hz_min).state; if (std::isfinite(v)) { auto call = id(sim_hz_min).make_call(); call.set_value(std::max(1.0f, std::min(std::min(200.0f, id(sim_hz_max).state), v + d * 1.0f))); call.perform(); } break; }
+          case 5: { float v = id(sim_hz_max).state; if (std::isfinite(v)) { auto call = id(sim_hz_max).make_call(); call.set_value(std::max(std::max(1.0f, id(sim_hz_min).state), std::min(300.0f, v + d * 1.0f))); call.perform(); } break; }
+          case 6: { float v = id(sim_top).state; if (std::isfinite(v)) { auto call = id(sim_top).make_call(); call.set_value(std::max(0.0f, std::min(70.0f, v + d * .5f))); call.perform(); } break; }
+          case 7: { float v = id(sim_bottom).state; if (std::isfinite(v)) { auto call = id(sim_bottom).make_call(); call.set_value(std::max(0.0f, std::min(70.0f, v + d * .5f))); call.perform(); } break; }
+          case 8: { float v = id(sim_dhw_temp).state; if (std::isfinite(v)) { auto call = id(sim_dhw_temp).make_call(); call.set_value(std::max(0.0f, std::min(70.0f, v + d * .5f))); call.perform(); } break; }
+          case 9: { float v = id(sim_suction).state; if (std::isfinite(v)) { auto call = id(sim_suction).make_call(); call.set_value(std::max(-40.0f, std::min(60.0f, v + d * .5f))); call.perform(); } break; }
+          case 10: { float v = id(sim_sat).state; if (std::isfinite(v)) { auto call = id(sim_sat).make_call(); call.set_value(std::max(-40.0f, std::min(60.0f, v + d * .5f))); call.perform(); } break; }
+          case 11: { float v = id(sim_speed).state; if (std::isfinite(v)) { auto call = id(sim_speed).make_call(); call.set_value(std::max(1.0f, std::min(60.0f, v + d * 1.0f))); call.perform(); } break; }
+          case 12: { int k = id(sim_mode_select).current_option() == "CO" ? 1 : id(sim_mode_select).current_option() == "Chlodzenie" ? 2 : 0; k = (k + (d > 0 ? 1 : 2)) % 3; auto call = id(sim_mode_select).make_call(); call.set_option(k == 1 ? "CO" : k == 2 ? "Chlodzenie" : "OFF"); call.perform(); break; }
+          case 13: if (d > 0) id(sim_dhw_enable).turn_on(); else id(sim_dhw_enable).turn_off(); break;
+          case 14: if (d > 0) id(sim_buffer).turn_on(); else id(sim_buffer).turn_off(); break;
+          case 15: if (d > 0) id(sim_flow).turn_on(); else id(sim_flow).turn_off(); break;
+          case 16: if (d > 0) id(sim_hotflow).turn_on(); else id(sim_hotflow).turn_off(); break;
+          case 17: if (d > 0) id(sim_valve).turn_on(); else id(sim_valve).turn_off(); break;
+          case 18: if (d > 0) id(sim_eev_ready).turn_on(); else id(sim_eev_ready).turn_off(); break;
+          case 19: if (d > 0) id(sim_runfb).turn_on(); else id(sim_runfb).turn_off(); break;
+          case 20: if (d > 0) id(sim_fault_input).turn_on(); else id(sim_fault_input).turn_off(); break;
+          case 21: if (d > 0) id(sim_enable).turn_on(); else id(sim_enable).turn_off(); break;
+          case 22: { float v = id(role_tci).state; if (std::isfinite(v)) { auto call = id(role_tci).make_call(); call.set_value(std::max(0.0f, std::min(16.0f, v + d * 1.0f))); call.perform(); } break; }
+          case 23: { float v = id(role_tco).state; if (std::isfinite(v)) { auto call = id(role_tco).make_call(); call.set_value(std::max(0.0f, std::min(16.0f, v + d * 1.0f))); call.perform(); } break; }
+          case 24: { float v = id(role_thi).state; if (std::isfinite(v)) { auto call = id(role_thi).make_call(); call.set_value(std::max(0.0f, std::min(16.0f, v + d * 1.0f))); call.perform(); } break; }
+          case 25: { float v = id(role_tho).state; if (std::isfinite(v)) { auto call = id(role_tho).make_call(); call.set_value(std::max(0.0f, std::min(16.0f, v + d * 1.0f))); call.perform(); } break; }
+          case 26: { float v = id(role_ttarget).state; if (std::isfinite(v)) { auto call = id(role_ttarget).make_call(); call.set_value(std::max(0.0f, std::min(16.0f, v + d * 1.0f))); call.perform(); } break; }
+          case 27: { float v = id(role_ts2).state; if (std::isfinite(v)) { auto call = id(role_ts2).make_call(); call.set_value(std::max(0.0f, std::min(16.0f, v + d * 1.0f))); call.perform(); } break; }
+          case 28: { float v = id(role_tcwu).state; if (std::isfinite(v)) { auto call = id(role_tcwu).make_call(); call.set_value(std::max(0.0f, std::min(16.0f, v + d * 1.0f))); call.perform(); } break; }
+          case 29: { float v = id(role_touter).state; if (std::isfinite(v)) { auto call = id(role_touter).make_call(); call.set_value(std::max(0.0f, std::min(16.0f, v + d * 1.0f))); call.perform(); } break; }
+              }
+            }
+          }
+          if(down!=id(hmi_raw_down)) { id(hmi_raw_down)=down; id(hmi_changed_at)=now; }
+          if(down!=id(hmi_down) && now-id(hmi_changed_at)>=40) {
+            id(hmi_down)=down;
+            if(down) {
+              id(hmi_pressed_at)=now; id(hmi_long_done)=wake();
+            } else if(!id(hmi_long_done)) {
+              wake();
+              if(id(hmi_page)!=5) {id(hmi_page)=5;id(hmi_item)=0;id(hmi_edit)=false;}
+              else if(id(hmi_item)==31) {id(hmi_page)=0;id(hmi_edit)=false;}
+              else if(id(hmi_item)!=30) id(hmi_edit)=!id(hmi_edit);
+            }
+          }
+          if(id(hmi_down)&&!id(hmi_long_done)&&now-id(hmi_pressed_at)>=800) {
+            id(hmi_long_done)=true; wake();
+            if(id(hmi_page)==5&&id(hmi_item)==30&&!id(hmi_edit)) {
+              if(!id(sim_enable).state&&!id(sim_fault_input).state&&!id(sim_runfb).state) {
+                id(sim_state)=0;id(sim_elapsed)=0;id(sim_lock)=0;id(sim_active_mode)=0;id(sim_eev_pos)=0;id(sim_integral)=0;
+              }
+            }
+            id(hmi_page)=0;id(hmi_edit)=false;
+          }
+  - interval: 1s
+    then:
+      - lambda: |-
+          const uint32_t now=millis();
+          auto *oled=id(averon_oled);
+          const bool bad=oled->is_failed() || id(expansion_bus).write(0x3D,nullptr,0)!=i2c::ERROR_OK;
+          id(hmi_oled_fault).publish_state(bad);
+          if(bad) return;
+          if(now-id(hmi_last_action)>=30000 && id(hmi_page)==5) {
+            id(hmi_page)=0;id(hmi_edit)=false;id(hmi_dirty)=true;
+          }
+          if(now-id(hmi_last_action)>=120000) id(hmi_awake)=false;
+          if(!id(hmi_awake)) {if(oled->is_on()) oled->turn_off();return;}
+          if(!oled->is_on()) {oled->turn_on();id(hmi_dirty)=true;}
+          // Full frame is 8192 bytes and blocks I2C; this is a bench-only HMI.
+          if(id(hmi_dirty)||now-id(hmi_last_draw)>=5000) {
+            id(hmi_dirty)=false;id(hmi_last_draw)=now;oled->update();
+          }
