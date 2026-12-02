@@ -58,10 +58,6 @@ globals:
     type: bool
     restore_value: false
     initial_value: 'false'
-  - id: hmi_fault_count
-    type: uint8_t
-    restore_value: false
-    initial_value: '0'
   - id: hmi_direction
     type: int
     restore_value: false
@@ -229,13 +225,13 @@ interval:
     then:
       - lambda: |-
           const uint32_t now = millis();
-          auto &bus = id(expansion_bus);
-          auto write = [&](const uint8_t *p,size_t n) { return bus.write(0x36,p,n)==i2c::ERROR_OK; };
+          auto *bus = id(expansion_bus);
+          auto write = [&](const uint8_t *p,size_t n) { return bus->write(0x36,p,n)==i2c::ERROR_OK; };
           auto read = [&](uint8_t module,uint8_t reg,uint8_t *out,size_t n) {
             uint8_t cmd[2]={module,reg};
             if (!write(cmd,2)) return false;
             delayMicroseconds(1000);
-            return bus.read(0x36,out,n)==i2c::ERROR_OK;
+            return bus->read(0x36,out,n)==i2c::ERROR_OK;
           };
           auto setup_pin = [&]() {
             // seesaw GPIO24 input with pull-up; big endian 32-bit mask.
