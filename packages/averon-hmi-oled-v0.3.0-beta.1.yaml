@@ -169,6 +169,34 @@ display:
         row(91,"EEV kroki",id(sim_eev_out).state,"");
         text(2,111,"TYLKO TEST");
         break;
+       case 6: {
+        head("1-WIRE 01-08");
+        sensor::Sensor *temps[]={id(ow_temp_01),id(ow_temp_02),id(ow_temp_03),id(ow_temp_04),id(ow_temp_05),id(ow_temp_06),id(ow_temp_07),id(ow_temp_08)};
+        binary_sensor::BinarySensor *faults[]={id(ow_fault_01),id(ow_fault_02),id(ow_fault_03),id(ow_fault_04),id(ow_fault_05),id(ow_fault_06),id(ow_fault_07),id(ow_fault_08)};
+        for(int i=0;i<8;i++){
+          int y=21+i*13;
+          it.printf(2,y,id(hmi_small),"%02d",i+1);
+          if(!faults[i]->has_state()) text(32,y,"?");
+          else if(faults[i]->state) text(32,y,"ERR");
+          else if(std::isfinite(temps[i]->state)) it.printf(126,y,id(hmi_small),TextAlign::TOP_RIGHT,"%.1f C",temps[i]->state);
+          else text(32,y,"--");
+        }
+        break;
+       }
+       case 7: {
+        head("1-WIRE 09-16");
+        sensor::Sensor *temps[]={id(ow_temp_09),id(ow_temp_10),id(ow_temp_11),id(ow_temp_12),id(ow_temp_13),id(ow_temp_14),id(ow_temp_15),id(ow_temp_16)};
+        binary_sensor::BinarySensor *faults[]={id(ow_fault_09),id(ow_fault_10),id(ow_fault_11),id(ow_fault_12),id(ow_fault_13),id(ow_fault_14),id(ow_fault_15),id(ow_fault_16)};
+        for(int i=0;i<8;i++){
+          int y=21+i*13;
+          it.printf(2,y,id(hmi_small),"%02d",i+9);
+          if(!faults[i]->has_state()) text(32,y,"?");
+          else if(faults[i]->state) text(32,y,"ERR");
+          else if(std::isfinite(temps[i]->state)) it.printf(126,y,id(hmi_small),TextAlign::TOP_RIGHT,"%.1f C",temps[i]->state);
+          else text(32,y,"--");
+        }
+        break;
+       }
        case 5: {
         head(id(hmi_edit)?"EDYCJA TEST":"MENU");
         const char *labels[] = {"CO nastawa", "CWU nastawa", "Chlodz. nastawa", "SH nastawa", "Min Hz", "Max Hz", "Bufor gora", "Bufor dol", "CWU model", "Ssanie model", "Nasycenie LP", "Czas x", "Tryb TEST", "CWU zezwolenie", "Tryb bufora", "Przeplyw studni", "Przeplyw CO", "Pozycja zaworu", "EEV gotowy", "RUN potwierdz", "Wymus awarie", "Symulacja ON", "Tci studnia", "Tco zrzut", "Thi powrot", "Tho zasilanie", "Bufor gora ROM", "Bufor dol ROM", "CWU ROM", "Zewn. ROM", "Kasuj TEST", "Powrot"};
@@ -268,7 +296,11 @@ interval:
           id(hmi_last_pos)=pos;
           if(delta && !wake()) {
             int d=std::max(-8,std::min(8,int(delta)))*id(hmi_direction);
-            if(id(hmi_page)!=5) id(hmi_page)=(id(hmi_page)+d%5+5)%5;
+            if(id(hmi_page)!=5) {
+            const int pages[]={0,1,2,3,4,6,7};
+            int idx=0; for(int k=0;k<7;k++) if(pages[k]==id(hmi_page)) idx=k;
+            id(hmi_page)=pages[(idx+d%7+7)%7];
+          }
             else if(!id(hmi_edit)) id(hmi_item)=(id(hmi_item)+d%32+32)%32;
             else {
               switch(id(hmi_item)) {
