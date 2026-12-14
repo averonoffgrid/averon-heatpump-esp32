@@ -1,0 +1,147 @@
+# AVERON - stand-alone RS485 loop test with PC as master.
+# Replace all normal/scanner packages with this package only.
+# Keep CAREL physically disconnected from the bus, and external loads disconnected.
+# ESPHome >= 2026.5: dedicated modbus_server component.
+esphome:
+  project:
+    name: averon.heatpump
+    version: "slave-test-0.1.0"
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  baud_rate: 0
+
+api:
+  reboot_timeout: 0s
+
+wifi:
+  reboot_timeout: 0s
+
+uart:
+  id: test_uart
+  tx_pin: GPIO21
+  rx_pin: GPIO20
+  baud_rate: 19200
+  data_bits: 8
+  parity: NONE
+  stop_bits: 2
+  debug:
+    direction: BOTH
+    dummy_receiver: false
+    after:
+      timeout: 10ms
+
+modbus:
+  id: test_modbus
+  uart_id: test_uart
+  role: server
+  # Use software direction switching at Modbus layer, not hardware UART RTS.
+  flow_control_pin: GPIO10
+
+modbus_server:
+  - id: test_slave
+    modbus_id: test_modbus
+    address: 1
+    registers:
+      - address: 149
+        value_type: U_WORD
+        read_lambda: |-
+          id(test_read_count)++;
+          id(test_last_read_ms) = millis();
+          ESP_LOGD("slave_test", "FC03 register 149 = %u", (unsigned) id(test_value));
+          return id(test_value);
+
+switch:
+  - platform: gpio
+    id: out1
+    pin: GPIO7
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: out2
+    pin: GPIO6
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: out3
+    pin: GPIO5
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: out4
+    pin: GPIO4
+    internal: true
+    restore_mode: ALWAYS_OFF
+
+output:
+  - platform: gpio
+    id: test_led
+    pin:
+      number: GPIO8
+      inverted: true
+
+globals:
+  - id: test_value
+    type: uint16_t
+    restore_value: false
+    initial_value: '4022'
+  - id: test_rng
+    type: uint32_t
+    restore_value: false
+    initial_value: '123456789u'
+  - id: test_read_count
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: test_last_read_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+sensor:
+  - platform: template
+    name: "Modbus Test Rejestr 149"
+    lambda: return id(test_value);
+    update_interval: 1s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    name: "Modbus Test Odczyty FC03"
+    lambda: return id(test_read_count);
+    update_interval: 1s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
+binary_sensor:
+  - platform: template
+    name: "Modbus Test Komunikacja"
+    device_class: connectivity
+    lambda: |-
+      return id(test_read_count) != 0 &&
+          uint32_t(millis() - id(test_last_read_ms)) < 5000u;
+    entity_category: diagnostic
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          // Deterministic pseudo-random test values 1000..9999.
+          // Guarantee the next value differs from the previous one.
+          id(test_rng) = id(test_rng) * 1664525u + 1013904223u;
+          uint16_t next = 1000u + ((id(test_rng) >> 8) % 9000u);
+          if (next == id(test_value)) next = next == 9999 ? 1000 : next + 1;
+          id(test_value) = next;
+  - interval: 50ms
+    then:
+      - lambda: |-
+          const uint32_t phase = millis() % 2000u;
+          const bool recent = id(test_read_count) != 0 &&
+              uint32_t(millis() - id(test_last_read_ms)) < 5000u;
+          const bool on = recent ? phase < 1000u :
+              (phase < 150u || (phase >= 350u && phase < 500u));
+          if (on) id(test_led).turn_on(); else id(test_led).turn_off();
