@@ -1,0 +1,269 @@
+# AVERON - standalone HHC-R4I4D RS485 master bench test.
+# Replace all normal/scanner/slave-test packages with this package only.
+# Keep CAREL and USB-RS485 disconnected; only KAmod and HHC on the bus.
+# Disconnect loads from all relay contacts during commissioning.
+# HHC inputs are dry contacts only. Never apply external voltage.
+# Default HHC: slave 1, 9600 8N1, outputs 0x10..0x13, inputs 0x20..0x23 active low.
+# No address/config writes, no automatic relay operations on startup.
+substitutions:
+  hhc_slave_address: "1"
+
+esphome:
+  project:
+    name: averon.heatpump
+    version: "hhc-test-0.1.0"
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  baud_rate: 0
+
+api:
+  reboot_timeout: 0s
+
+wifi:
+  reboot_timeout: 0s
+
+uart:
+  id: hhc_uart
+  tx_pin: GPIO21
+  rx_pin: GPIO20
+  baud_rate: 9600
+  data_bits: 8
+  parity: NONE
+  stop_bits: 1
+  debug:
+    direction: BOTH
+    dummy_receiver: false
+    after:
+      timeout: 10ms
+
+modbus:
+  id: hhc_bus
+  uart_id: hhc_uart
+  role: client
+  flow_control_pin: GPIO10
+  send_wait_time: 300ms
+  turnaround_time: 100ms
+
+modbus_controller:
+  - id: hhc
+    modbus_id: hhc_bus
+    address: ${hhc_slave_address}
+    update_interval: 1s
+    max_cmd_retries: 1
+    offline_skip_updates: 0
+    on_command_sent:
+      then:
+        - lambda: id(hhc_tx_count)++;
+    on_offline:
+      then:
+        - lambda: |-
+            id(hhc_coil_seen) = false;
+            id(hhc_input_seen) = false;
+            ESP_LOGW("hhc_test", "HHC offline");
+
+switch:
+  - platform: gpio
+    id: out1
+    pin: GPIO7
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: out2
+    pin: GPIO6
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: out3
+    pin: GPIO5
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: out4
+    pin: GPIO4
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: modbus_controller
+    modbus_controller_id: hhc
+    id: hhc_relay_1
+    name: "HHC Przekaznik 1"
+    register_type: coil
+    address: 16
+    restore_mode: DISABLED
+    assumed_state: false
+    use_write_multiple: false
+    lambda: |-
+      id(hhc_last_coil_ms) = millis();
+      id(hhc_coil_seen) = true;
+      id(hhc_coil_reads)++;
+      return x;
+  - platform: modbus_controller
+    modbus_controller_id: hhc
+    id: hhc_relay_2
+    name: "HHC Przekaznik 2"
+    register_type: coil
+    address: 17
+    restore_mode: DISABLED
+    assumed_state: false
+    use_write_multiple: false
+    lambda: |-
+      id(hhc_last_coil_ms) = millis();
+      id(hhc_coil_seen) = true;
+      
+      return x;
+  - platform: modbus_controller
+    modbus_controller_id: hhc
+    id: hhc_relay_3
+    name: "HHC Przekaznik 3"
+    register_type: coil
+    address: 18
+    restore_mode: DISABLED
+    assumed_state: false
+    use_write_multiple: false
+    lambda: |-
+      id(hhc_last_coil_ms) = millis();
+      id(hhc_coil_seen) = true;
+      
+      return x;
+  - platform: modbus_controller
+    modbus_controller_id: hhc
+    id: hhc_relay_4
+    name: "HHC Przekaznik 4"
+    register_type: coil
+    address: 19
+    restore_mode: DISABLED
+    assumed_state: false
+    use_write_multiple: false
+    lambda: |-
+      id(hhc_last_coil_ms) = millis();
+      id(hhc_coil_seen) = true;
+      
+      return x;
+
+output:
+  - platform: gpio
+    id: hhc_led
+    pin:
+      number: GPIO8
+      inverted: true
+
+globals:
+  - id: hhc_last_coil_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hhc_last_input_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hhc_coil_seen
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hhc_input_seen
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hhc_tx_count
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hhc_coil_reads
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hhc_input_reads
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+binary_sensor:
+  - platform: modbus_controller
+    modbus_controller_id: hhc
+    id: hhc_input_1
+    name: "HHC Wejscie IN1"
+    register_type: discrete_input
+    address: 32
+    lambda: |-
+      id(hhc_last_input_ms) = millis();
+      id(hhc_input_seen) = true;
+      id(hhc_input_reads)++;
+      return !x;
+  - platform: modbus_controller
+    modbus_controller_id: hhc
+    id: hhc_input_2
+    name: "HHC Wejscie IN2"
+    register_type: discrete_input
+    address: 33
+    lambda: |-
+      id(hhc_last_input_ms) = millis();
+      id(hhc_input_seen) = true;
+      
+      return !x;
+  - platform: modbus_controller
+    modbus_controller_id: hhc
+    id: hhc_input_3
+    name: "HHC Wejscie IN3"
+    register_type: discrete_input
+    address: 34
+    lambda: |-
+      id(hhc_last_input_ms) = millis();
+      id(hhc_input_seen) = true;
+      
+      return !x;
+  - platform: modbus_controller
+    modbus_controller_id: hhc
+    id: hhc_input_4
+    name: "HHC Wejscie IN4"
+    register_type: discrete_input
+    address: 35
+    lambda: |-
+      id(hhc_last_input_ms) = millis();
+      id(hhc_input_seen) = true;
+      
+      return !x;
+  - platform: template
+    name: "HHC Komunikacja Modbus"
+    device_class: connectivity
+    lambda: |-
+      return id(hhc_coil_seen) && id(hhc_input_seen) &&
+          uint32_t(millis() - id(hhc_last_coil_ms)) < 5000u &&
+          uint32_t(millis() - id(hhc_last_input_ms)) < 5000u;
+    entity_category: diagnostic
+
+sensor:
+  - platform: template
+    name: "HHC Ramki TX"
+    lambda: return id(hhc_tx_count);
+    update_interval: 1s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    name: "HHC Odczyty FC01"
+    lambda: return id(hhc_coil_reads);
+    update_interval: 1s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    name: "HHC Odczyty FC02"
+    lambda: return id(hhc_input_reads);
+    update_interval: 1s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
+interval:
+  - interval: 50ms
+    then:
+      - lambda: |-
+          const uint32_t phase = millis() % 2000u;
+          const bool recent = id(hhc_coil_seen) && id(hhc_input_seen) &&
+              uint32_t(millis() - id(hhc_last_coil_ms)) < 5000u &&
+              uint32_t(millis() - id(hhc_last_input_ms)) < 5000u;
+          const bool on = recent ? phase < 1000u :
+              (phase < 150u || (phase >= 350u && phase < 500u));
+          if (on) id(hhc_led).turn_on(); else id(hhc_led).turn_off();
