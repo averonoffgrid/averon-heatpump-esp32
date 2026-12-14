@@ -145,7 +145,7 @@ interval:
           static uint8_t slave = 1;
           static uint8_t rx[64];
           static size_t n = 0;
-          auto &u = id(scanner_uart);
+          auto *u = id(scanner_uart);
           auto crc16 = [](const uint8_t *p, size_t len) -> uint16_t {
             uint16_t c = 0xFFFF;
             for (size_t j = 0; j < len; ++j) {
@@ -175,12 +175,12 @@ interval:
           const char *fmt = parity == 0 ? "8N2" : parity == 1 ? "8E1" : "8O1";
           if (!pending) {
             if (active_profile != profile) {
-              u.flush();
-              u.set_baud_rate(baud);
-              u.set_stop_bits(parity == 0 ? 2 : 1);
-              u.set_parity(parity == 0 ? uart::UART_CONFIG_PARITY_NONE :
+              u->flush();
+              u->set_baud_rate(baud);
+              u->set_stop_bits(parity == 0 ? 2 : 1);
+              u->set_parity(parity == 0 ? uart::UART_CONFIG_PARITY_NONE :
                   parity == 1 ? uart::UART_CONFIG_PARITY_EVEN : uart::UART_CONFIG_PARITY_ODD);
-              u.load_settings(false);
+              u->load_settings(false);
               active_profile = profile;
               char s[32]; snprintf(s, sizeof(s), "%lu %s", (unsigned long) baud, fmt);
               id(scanner_settings).publish_state(s);
@@ -189,19 +189,19 @@ interval:
             }
             slave = idx < 6 ? 1 : 2 + (idx - 6) % 246;
             uint8_t b;
-            while (u.available() && u.read_byte(&b)) {}
+            while (u->available() && u->read_byte(&b)) {}
             n = 0;
             uint8_t req[8] = {slave, 0x03, 0x00, 0x95, 0x00, 0x01, 0, 0};
             const uint16_t c = crc16(req, 6);
             req[6] = c & 0xFF; req[7] = c >> 8;
-            u.write_array(req, sizeof(req));
-            u.flush();
+            u->write_array(req, sizeof(req));
+            u->flush();
             sent = millis(); pending = true;
             ESP_LOGD("carel_scan", "TX FC03 addr=%u reg=149 %lu %s", slave, (unsigned long) baud, fmt);
             return;
           }
           uint8_t b;
-          while (u.available() && u.read_byte(&b)) {
+          while (u->available() && u->read_byte(&b)) {
             if (n == sizeof(rx)) { memmove(rx, rx + 1, --n); }
             rx[n++] = b;
           }
