@@ -1,0 +1,271 @@
+# AVERON - temporary diagnostic package, read only.
+# Replace BOTH normal KAmod and CAREL packages with this file.
+# Preserve your device name, Wi-Fi, API and OTA configuration in the main YAML.
+# Disconnect compressor and external outputs; keep STO inactive.
+# Only one Modbus master on the bus. No writes or run commands.
+esphome:
+  project:
+    name: averon.heatpump
+    version: "scanner-0.1.1"
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  baud_rate: 0
+
+api:
+  reboot_timeout: 0s
+wifi:
+  reboot_timeout: 0s
+
+uart:
+  id: scanner_uart
+  tx_pin: GPIO21
+  rx_pin: GPIO20
+  flow_control_pin: GPIO10
+  baud_rate: 9600
+  data_bits: 8
+  parity: NONE
+  stop_bits: 1
+
+switch:
+  - platform: gpio
+    id: scanner_out1
+    pin: GPIO7
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out2
+    pin: GPIO6
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out3
+    pin: GPIO5
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out4
+    pin: GPIO4
+    internal: true
+    restore_mode: ALWAYS_OFF
+
+output:
+  - platform: gpio
+    id: scanner_led
+    pin:
+      number: GPIO8
+      inverted: true
+
+globals:
+  - id: scanner_index
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: scanner_state
+    type: int
+    restore_value: false
+    initial_value: '0' # 0 idle, 1 running, 2 found, 3 exhausted
+  - id: scanner_generation
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+text_sensor:
+  - platform: template
+    id: scanner_result
+    name: "CAREL Skaner wynik"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: scanner_settings
+    name: "CAREL Skaner transmisja"
+    update_interval: never
+    entity_category: diagnostic
+sensor:
+  - platform: template
+    id: scanner_progress
+    name: "CAREL Skaner postep"
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: scanner_hw
+    name: "CAREL Skaner identyfikator"
+    accuracy_decimals: 0
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: scanner_address
+    name: "CAREL Skaner adres"
+    accuracy_decimals: 0
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: scanner_rx_bytes
+    name: "CAREL Skaner bajty RX"
+    accuracy_decimals: 0
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: scanner_test_address
+    name: "CAREL Skaner testowany adres"
+    accuracy_decimals: 0
+    update_interval: never
+    entity_category: diagnostic
+
+button:
+  - platform: template
+    name: "CAREL Rozpocznij skanowanie"
+    on_press:
+      - lambda: |-
+          id(scanner_generation)++;
+          id(scanner_index) = 0;
+          id(scanner_state) = 1;
+          id(scanner_progress).publish_state(0);
+          id(scanner_rx_bytes).publish_state(0);
+          id(scanner_test_address).publish_state(1);
+          id(scanner_hw).publish_state(NAN);
+          id(scanner_address).publish_state(NAN);
+          id(scanner_result).publish_state("Skanowanie");
+  - platform: template
+    name: "CAREL Zatrzymaj skanowanie"
+    on_press:
+      - lambda: |-
+          id(scanner_generation)++;
+          id(scanner_state) = 0;
+          id(scanner_result).publish_state("Zatrzymano");
+
+interval:
+  - interval: 50ms
+    then:
+      - lambda: |-
+          const uint32_t phase = millis() % 2000u;
+          const bool on = id(scanner_state) == 2 ? phase < 1000u :
+              (phase < 150u || (phase >= 350u && phase < 500u));
+          if (on) id(scanner_led).turn_on(); else id(scanner_led).turn_off();
+  - interval: 20ms
+    then:
+      - lambda: |-
+          // Raw UART only: do not load a modbus or modbus_controller component.
+          static uint32_t gen = 0, sent = 0;
+          static int active_profile = -1;
+          static bool pending = false;
+          static uint8_t slave = 1;
+          static uint8_t rx[64];
+          static size_t n = 0;
+          static uint32_t received = 0;
+          auto *u = id(scanner_uart);
+          auto crc16 = [](const uint8_t *p, size_t len) -> uint16_t {
+            uint16_t c = 0xFFFF;
+            for (size_t j = 0; j < len; ++j) {
+              c ^= p[j];
+              for (int k = 0; k < 8; ++k)
+                c = (c & 1) ? (c >> 1) ^ 0xA001 : c >> 1;
+            }
+            return c;
+          };
+          if (gen != id(scanner_generation)) {
+            gen = id(scanner_generation);
+            pending = false; active_profile = -1; n = 0; received = 0;
+          }
+          if (id(scanner_state) != 1) return;
+          // First scan all addresses at 9600 8N1, then the seven other profiles.
+          static const uint32_t rates[] = {9600, 19200, 9600, 9600, 9600, 19200, 19200, 19200};
+          static const int formats[] = {0, 0, 1, 2, 3, 1, 2, 3}; // N1, N2, E1, O1
+          static const char *const names[] = {"8N1", "8N2", "8E1", "8O1"};
+          constexpr int total = 8 * 247;
+          const int idx = id(scanner_index);
+          if (idx >= total) {
+            id(scanner_state) = 3;
+            id(scanner_progress).publish_state(100);
+            id(scanner_result).publish_state("Brak poprawnej odpowiedzi FC03");
+            ESP_LOGW("carel_scan", "No valid FC03 response in 1976 combinations");
+            return;
+          }
+          const int profile = idx / 247;
+          const uint32_t baud = rates[profile];
+          const int format = formats[profile];
+          const char *fmt = names[format];
+          if (!pending) {
+            if (active_profile != profile) {
+              u->flush();
+              u->set_baud_rate(baud);
+              u->set_stop_bits(format == 1 ? 2 : 1);
+              u->set_parity(format < 2 ? uart::UART_CONFIG_PARITY_NONE :
+                  format == 2 ? uart::UART_CONFIG_PARITY_EVEN : uart::UART_CONFIG_PARITY_ODD);
+              u->load_settings(false);
+              active_profile = profile;
+              char s[32]; snprintf(s, sizeof(s), "%lu %s", (unsigned long) baud, fmt);
+              id(scanner_settings).publish_state(s);
+              ESP_LOGI("carel_scan", "Profile %s", s);
+              return; // settle for one interval before transmitting
+            }
+            slave = 1 + idx % 247;
+            if (slave == 1 || slave == 247 || slave % 5 == 0) id(scanner_test_address).publish_state(slave);
+            uint8_t b;
+            while (u->available() && u->read_byte(&b)) {}
+            n = 0;
+            uint8_t req[8] = {slave, 0x03, 0x00, 0x95, 0x00, 0x01, 0, 0};
+            const uint16_t c = crc16(req, 6);
+            req[6] = c & 0xFF; req[7] = c >> 8;
+            u->write_array(req, sizeof(req));
+            u->flush();
+            sent = millis(); pending = true;
+            ESP_LOGD("carel_scan", "TX FC03 addr=%u reg=149 %lu %s", slave, (unsigned long) baud, fmt);
+            return;
+          }
+          uint8_t b;
+          while (u->available() && u->read_byte(&b)) {
+            if (n == sizeof(rx)) { memmove(rx, rx + 1, --n); }
+            rx[n++] = b;
+            ++received;
+          }
+          // Require a valid CRC and matching slave; ignore echoes/noise.
+          for (size_t i = 0; i + 7 <= n; ++i) {
+            const uint8_t *p = rx + i;
+            if (p[0] != slave || p[1] != 3 || p[2] != 2) continue;
+            const uint16_t c = crc16(p, 5);
+            if (p[5] != (c & 0xFF) || p[6] != (c >> 8)) continue;
+            const uint16_t hw = (uint16_t(p[3]) << 8) | p[4];
+            char s[100]; snprintf(s, sizeof(s), "Odpowiedz: adres %u, %lu %s, HW=%u", slave, (unsigned long) baud, fmt, hw);
+            id(scanner_address).publish_state(slave);
+            id(scanner_test_address).publish_state(slave);
+            id(scanner_rx_bytes).publish_state(received);
+            id(scanner_hw).publish_state(hw);
+            id(scanner_result).publish_state(s);
+            id(scanner_progress).publish_state(100);
+            id(scanner_state) = 2; pending = false;
+            ESP_LOGI("carel_scan", "%s", s);
+            return;
+          }
+          // Modbus exception also proves a responding slave, but not the model.
+          for (size_t i = 0; i + 5 <= n; ++i) {
+            const uint8_t *p = rx + i;
+            if (p[0] != slave || p[1] != 0x83) continue;
+            const uint16_t c = crc16(p, 3);
+            if (p[3] != (c & 0xFF) || p[4] != (c >> 8)) continue;
+            char s[100]; snprintf(s, sizeof(s), "Wyjatek Modbus %u: adres %u, %lu %s", p[2], slave, (unsigned long) baud, fmt);
+            id(scanner_address).publish_state(slave);
+            id(scanner_test_address).publish_state(slave);
+            id(scanner_rx_bytes).publish_state(received);
+            id(scanner_result).publish_state(s);
+            id(scanner_progress).publish_state(100);
+            id(scanner_state) = 2; pending = false;
+            ESP_LOGW("carel_scan", "%s", s);
+            return;
+          }
+          if (uint32_t(millis() - sent) >= 350u) {
+            if (n) {
+              ESP_LOGD("carel_scan", "RX %u bytes, no valid frame", (unsigned) n);
+              id(scanner_rx_bytes).publish_state(received);
+            }
+            pending = false;
+            id(scanner_index)++;
+            if (idx % 10 == 0) id(scanner_progress).publish_state(100.0f * (idx + 1) / total);
+          }
