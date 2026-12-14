@@ -1,0 +1,382 @@
+# AVERON HHC raw UART test; no ESPHome Modbus component or queue.
+# Bench only: disconnect CAREL, USB-RS485 and all loads from relay contacts.
+# No automatic writes. HHC defaults 9600 8N1, slave 1.
+substitutions:
+  hhc_slave_address: "1"
+
+esphome:
+  project:
+    name: averon.heatpump
+    version: "hhc-test-0.1.2-raw"
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  baud_rate: 0
+
+api:
+  reboot_timeout: 0s
+
+wifi:
+  reboot_timeout: 0s
+
+uart:
+  id: hhc_uart
+  tx_pin: GPIO21
+  rx_pin: GPIO20
+  baud_rate: 9600
+  data_bits: 8
+  parity: NONE
+  stop_bits: 1
+  rx_buffer_size: 256
+
+switch:
+  - platform: gpio
+    id: out1
+    pin: GPIO7
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: out2
+    pin: GPIO6
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: out3
+    pin: GPIO5
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: out4
+    pin: GPIO4
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: hhc_relay_1
+    name: "HHC Przekaznik 1"
+    optimistic: false
+    assumed_state: true
+    restore_mode: DISABLED
+    turn_on_action:
+      - lambda: |-
+          id(hhc_pending_value) |= 1u;
+          id(hhc_pending_mask) |= 1u;
+    turn_off_action:
+      - lambda: |-
+          id(hhc_pending_value) &= ~1u;
+          id(hhc_pending_mask) |= 1u;
+  - platform: template
+    id: hhc_relay_2
+    name: "HHC Przekaznik 2"
+    optimistic: false
+    assumed_state: true
+    restore_mode: DISABLED
+    turn_on_action:
+      - lambda: |-
+          id(hhc_pending_value) |= 2u;
+          id(hhc_pending_mask) |= 2u;
+    turn_off_action:
+      - lambda: |-
+          id(hhc_pending_value) &= ~2u;
+          id(hhc_pending_mask) |= 2u;
+  - platform: template
+    id: hhc_relay_3
+    name: "HHC Przekaznik 3"
+    optimistic: false
+    assumed_state: true
+    restore_mode: DISABLED
+    turn_on_action:
+      - lambda: |-
+          id(hhc_pending_value) |= 4u;
+          id(hhc_pending_mask) |= 4u;
+    turn_off_action:
+      - lambda: |-
+          id(hhc_pending_value) &= ~4u;
+          id(hhc_pending_mask) |= 4u;
+  - platform: template
+    id: hhc_relay_4
+    name: "HHC Przekaznik 4"
+    optimistic: false
+    assumed_state: true
+    restore_mode: DISABLED
+    turn_on_action:
+      - lambda: |-
+          id(hhc_pending_value) |= 8u;
+          id(hhc_pending_mask) |= 8u;
+    turn_off_action:
+      - lambda: |-
+          id(hhc_pending_value) &= ~8u;
+          id(hhc_pending_mask) |= 8u;
+
+output:
+  - platform: gpio
+    id: hhc_de
+    pin: GPIO10
+  - platform: gpio
+    id: hhc_led
+    pin:
+      number: GPIO8
+      inverted: true
+
+globals:
+  - id: hhc_pending_mask
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
+  - id: hhc_pending_value
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
+  - id: hhc_last_coil_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hhc_last_input_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hhc_coil_seen
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hhc_input_seen
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hhc_tx_count
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hhc_rx_count
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hhc_bad_count
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hhc_coil_reads
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hhc_input_reads
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hhc_write_acks
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+binary_sensor:
+  - platform: template
+    id: hhc_input_1
+    name: "HHC Wejscie IN1"
+  - platform: template
+    id: hhc_relay_confirmed_1
+    name: "HHC Przekaznik 1 Stan Odczytany"
+    entity_category: diagnostic
+  - platform: template
+    id: hhc_input_2
+    name: "HHC Wejscie IN2"
+  - platform: template
+    id: hhc_relay_confirmed_2
+    name: "HHC Przekaznik 2 Stan Odczytany"
+    entity_category: diagnostic
+  - platform: template
+    id: hhc_input_3
+    name: "HHC Wejscie IN3"
+  - platform: template
+    id: hhc_relay_confirmed_3
+    name: "HHC Przekaznik 3 Stan Odczytany"
+    entity_category: diagnostic
+  - platform: template
+    id: hhc_input_4
+    name: "HHC Wejscie IN4"
+  - platform: template
+    id: hhc_relay_confirmed_4
+    name: "HHC Przekaznik 4 Stan Odczytany"
+    entity_category: diagnostic
+  - platform: template
+    name: "HHC Komunikacja Modbus"
+    device_class: connectivity
+    lambda: |-
+      return id(hhc_coil_seen) && id(hhc_input_seen) &&
+          uint32_t(millis() - id(hhc_last_coil_ms)) < 5000u &&
+          uint32_t(millis() - id(hhc_last_input_ms)) < 5000u;
+    entity_category: diagnostic
+
+sensor:
+  - platform: template
+    name: "HHC Ramki TX"
+    lambda: return id(hhc_tx_count);
+    update_interval: 1s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    name: "HHC Ramki RX"
+    lambda: return id(hhc_rx_count);
+    update_interval: 1s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    name: "HHC Bledne odpowiedzi"
+    lambda: return id(hhc_bad_count);
+    update_interval: 1s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    name: "HHC Odczyty FC01"
+    lambda: return id(hhc_coil_reads);
+    update_interval: 1s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    name: "HHC Odczyty FC02"
+    lambda: return id(hhc_input_reads);
+    update_interval: 1s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    name: "HHC Potwierdzenia FC05"
+    lambda: return id(hhc_write_acks);
+    update_interval: 1s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
+interval:
+  - interval: 10ms
+    then:
+      - lambda: |-
+          static bool waiting = false;
+          static bool next_inputs = false;
+          static uint8_t req[8] = {};
+          static uint8_t rx[128] = {};
+          static size_t n = 0;
+          static bool overflow = false;
+          static uint32_t sent_ms = 0, last_rx_ms = 0, last_end_ms = 0;
+          const auto crc = [](const uint8_t *p, size_t count) -> uint16_t {
+            uint16_t c = 0xFFFF;
+            for (size_t i = 0; i < count; ++i) {
+              c ^= p[i];
+              for (int b = 0; b < 8; ++b)
+                c = (c & 1u) ? ((c >> 1) ^ 0xA001u) : (c >> 1);
+            }
+            return c;
+          };
+          const auto log_hex = [](const char *label, const uint8_t *p, size_t count) {
+            char line[385] = {};
+            size_t pos = 0;
+            for (size_t i = 0; i < count && i < 128; ++i)
+              pos += snprintf(line + pos, sizeof(line) - pos, "%02X ", unsigned(p[i]));
+            ESP_LOGI("hhc_raw", "%s (%u B): %s", label, unsigned(count), line);
+          };
+          auto &u = id(hhc_uart);
+          if (!waiting) {
+            // Discard and log unsolicited data before starting a new transaction.
+            id(hhc_de).turn_off();
+            uint8_t stray[128]; size_t sn = 0; uint8_t b;
+            while (u.available() && u.read_byte(&b)) {
+              if (sn < sizeof(stray)) stray[sn++] = b;
+            }
+            if (sn) { log_hex("RX unsolicited", stray, sn); last_end_ms = millis(); }
+            if (uint32_t(millis() - last_end_ms) < 300u) return;
+            req[0] = ${hhc_slave_address};
+            uint8_t pending = id(hhc_pending_mask);
+            if (pending) {
+              uint8_t bit = 0;
+              while (!(pending & (1u << bit))) ++bit;
+              req[1] = 5; req[2] = 0; req[3] = 16 + bit;
+              req[4] = (id(hhc_pending_value) & (1u << bit)) ? 0xFF : 0;
+              req[5] = 0;
+              id(hhc_pending_mask) &= ~(1u << bit);
+            } else {
+              req[1] = next_inputs ? 2 : 1;
+              req[2] = 0; req[3] = next_inputs ? 32 : 16;
+              req[4] = 0; req[5] = 4;
+              next_inputs = !next_inputs;
+            }
+            const uint16_t c = crc(req, 6);
+            req[6] = c & 0xFF; req[7] = c >> 8;
+            log_hex("TX", req, 8);
+            n = 0; overflow = false;
+            id(hhc_de).turn_on();
+            delayMicroseconds(30);
+            u.write_array(req, 8);
+            u.flush();
+            id(hhc_de).turn_off();
+            sent_ms = last_rx_ms = millis();
+            waiting = true;
+            id(hhc_tx_count)++;
+            return;
+          }
+          uint8_t b;
+          while (u.available() && u.read_byte(&b)) {
+            if (n < sizeof(rx)) rx[n++] = b;
+            else overflow = true;
+            last_rx_ms = millis();
+          }
+          const uint32_t now = millis();
+          if (uint32_t(now - sent_ms) < 200u && (!n || uint32_t(now - last_rx_ms) < 30u)) return;
+          waiting = false;
+          last_end_ms = now;
+          if (!n) {
+            id(hhc_bad_count)++;
+            ESP_LOGW("hhc_raw", "RX timeout, FC%02X", unsigned(req[1]));
+            return;
+          }
+          id(hhc_rx_count)++;
+          log_hex("RX", rx, n);
+          const bool valid_crc = n >= 4 && !overflow &&
+              crc(rx, n - 2) == uint16_t(rx[n-2] | (uint16_t(rx[n-1]) << 8));
+          if (!valid_crc || rx[0] != req[0] || rx[1] != req[1]) {
+            id(hhc_bad_count)++;
+            ESP_LOGW("hhc_raw", "Invalid CRC/address/function or overflow; no state published");
+            return;
+          }
+          if (req[1] == 5 && n == 8) {
+            bool equal = true;
+            for (int i = 0; i < 8; ++i) if (rx[i] != req[i]) equal = false;
+            if (equal) {
+              id(hhc_write_acks)++;
+              ESP_LOGI("hhc_raw", "FC05 acknowledged; waiting for FC01 readback");
+              return;
+            }
+          }
+          if ((req[1] == 1 || req[1] == 2) && n == 6 && rx[2] == 1) {
+            const uint8_t mask = rx[3];
+            if (req[1] == 1) {
+              id(hhc_last_coil_ms) = now; id(hhc_coil_seen) = true; id(hhc_coil_reads)++;
+              id(hhc_relay_1).publish_state(bool(mask & 1u));
+              id(hhc_relay_confirmed_1).publish_state(bool(mask & 1u));
+              id(hhc_relay_2).publish_state(bool(mask & 2u));
+              id(hhc_relay_confirmed_2).publish_state(bool(mask & 2u));
+              id(hhc_relay_3).publish_state(bool(mask & 4u));
+              id(hhc_relay_confirmed_3).publish_state(bool(mask & 4u));
+              id(hhc_relay_4).publish_state(bool(mask & 8u));
+              id(hhc_relay_confirmed_4).publish_state(bool(mask & 8u));
+            } else {
+              id(hhc_last_input_ms) = now; id(hhc_input_seen) = true; id(hhc_input_reads)++;
+              id(hhc_input_1).publish_state(!(mask & 1u));
+              id(hhc_input_2).publish_state(!(mask & 2u));
+              id(hhc_input_3).publish_state(!(mask & 4u));
+              id(hhc_input_4).publish_state(!(mask & 8u));
+            }
+            return;
+          }
+          id(hhc_bad_count)++;
+          ESP_LOGW("hhc_raw", "Unexpected response length/data");
+  - interval: 50ms
+    then:
+      - lambda: |-
+          const uint32_t phase = millis() % 2000u;
+          const bool recent = id(hhc_coil_seen) && id(hhc_input_seen) &&
+              uint32_t(millis() - id(hhc_last_coil_ms)) < 5000u &&
+              uint32_t(millis() - id(hhc_last_input_ms)) < 5000u;
+          const bool on = recent ? phase < 1000u :
+              (phase < 150u || (phase >= 350u && phase < 500u));
+          if (on) id(hhc_led).turn_on(); else id(hhc_led).turn_off();
