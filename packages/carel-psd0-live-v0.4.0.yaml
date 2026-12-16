@@ -1,0 +1,2525 @@
+# AVERON CAREL PSD0 continuous commissioning controller v0.4.0.
+# PSD0022400, HW 4022, 19200 8N2, slave 1. Manual +0300050EN rev 2.3.
+# FC03 polling + guarded FC06; no writes on boot, no RUN, no autotune.
+# Bench only: motor physically disconnected, STO open, no external loads.
+# Replace all other hardware/CAREL packages. One master only.
+esphome:
+  project:
+    name: averon.heatpump
+    version: "carel-live-0.4.0"
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          id(scanner_de).turn_off();
+          const esp_err_t err = gpio_pullup_dis(GPIO_NUM_20);
+          id(carel_boot_ok) = err == ESP_OK;
+          ESP_LOGI("carel_live", "GPIO20 pull-up disable: %s (%d)", esp_err_to_name(err), int(err));
+          id(kamod_rx_pullup_status).publish_state(err == ESP_OK ? "GPIO20 pull-up OFF (API OK)" : "Blad wylaczenia pull-up");
+          id(carel_write_status).publish_state("Zapis zablokowany do uzbrojenia");
+          id(carel_link).publish_state(false);
+          id(carel_tx).publish_state(0);
+          id(carel_rx).publish_state(0);
+          id(carel_good).publish_state(0);
+          id(carel_bad).publish_state(0);
+          id(carel_exc).publish_state(0);
+          id(carel_writes).publish_state(0);
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  baud_rate: 0
+
+api:
+  reboot_timeout: 0s
+wifi:
+  reboot_timeout: 0s
+
+uart:
+  id: scanner_uart
+  tx_pin: GPIO21
+  rx_pin: GPIO20
+  # GPIO10 is controlled explicitly by scanner_de, not UART RTS.
+  baud_rate: 19200
+  data_bits: 8
+  parity: NONE
+  stop_bits: 2
+
+switch:
+  - platform: template
+    id: carel_arm
+    name: "CAREL Uzbroj jeden zapis - silnik odlaczony STO otwarte"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    entity_category: config
+    turn_on_action:
+      - lambda: |-
+          id(carel_arm_ms) = millis();
+  - platform: gpio
+    id: scanner_out1
+    pin: GPIO7
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out2
+    pin: GPIO6
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out3
+    pin: GPIO5
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out4
+    pin: GPIO4
+    internal: true
+    restore_mode: ALWAYS_OFF
+
+output:
+  - platform: gpio
+    id: scanner_de
+    pin:
+      number: GPIO10
+      inverted: false
+  - platform: gpio
+    id: scanner_led
+    pin:
+      number: GPIO8
+      inverted: true
+
+globals:
+  - id: carel_boot_ok
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: carel_target
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: carel_target_value
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: carel_arm_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+text_sensor:
+  - platform: template
+    id: kamod_rx_pullup_status
+    name: "KAmod GPIO20 pull-up"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: carel_write_status
+    name: "CAREL Status zapisu"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    name: "CAREL Stan falownika"
+    update_interval: 1s
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r104).state)) return {"Brak aktualnych danych"};
+      switch (int(id(carel_r104).state)) {
+        case 0: return {"STOP"};
+        case 1: return {"RUN"};
+        case 2: return {"ALARM"};
+        default: return {"Nieznany stan"};
+      }
+  - platform: template
+    name: "CAREL Alarm opis"
+    update_interval: 1s
+    lambda: |-
+      static const char *names[] = {"Brak alarmu","Nadprad","Przeciazenie silnika","Przepiecie","Podnapiecie","Przegrzanie napedu","Za niska temperatura napedu","Nadprad HW","Przegrzanie silnika","Blad IGBT","Blad CPU","Parametry domyslne","Tetnienia DC","Blad komunikacji","Blad termistora napedu","Blad autotuningu","STO otwarte - naped zablokowany","Blad fazy silnika","Blad wentylatora","Blad predkosci","Blad PFC","Nieuzywany","Podnapiecie PFC","Blad STO 23","Blad STO 24"};
+      if (!id(carel_link).state || !std::isfinite(id(carel_r105).state)) return {"Brak aktualnych danych"};
+      const int a = int(id(carel_r105).state);
+      return {a >= 0 && a <= 24 ? names[a] : "Nieznany kod alarmu"};
+binary_sensor:
+  - platform: template
+    id: carel_link
+    name: "CAREL Komunikacja Modbus"
+    device_class: connectivity
+    entity_category: diagnostic
+  - platform: template
+    name: "CAREL STO blokuje naped"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 0)) != 0;
+  - platform: template
+    name: "CAREL Przekaznik aktywny"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 1)) != 0;
+  - platform: template
+    name: "CAREL Termistor silnika przegrzanie"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 2)) != 0;
+  - platform: template
+    name: "CAREL Szyna DC podnapiecie"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 3)) != 0;
+  - platform: template
+    name: "CAREL Wentylator aktywny"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 4)) != 0;
+  - platform: template
+    name: "CAREL Redukcja PWM"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 5)) != 0;
+  - platform: template
+    name: "CAREL Autotuning aktywny"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 7)) != 0;
+  - platform: template
+    name: "CAREL Przeciazenie silnika"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 8)) != 0;
+  - platform: template
+    name: "CAREL Utrata fazy L1"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 9)) != 0;
+  - platform: template
+    name: "CAREL Alarm aktywny"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 11)) != 0;
+sensor:
+  - platform: template
+    id: carel_tx
+    name: "CAREL Ramki TX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_rx
+    name: "CAREL Bajty RX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_good
+    name: "CAREL Poprawne ramki RX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_bad
+    name: "CAREL Bledy i timeouty RX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_exc
+    name: "CAREL Wyjatki Modbus"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_writes
+    name: "CAREL Potwierdzone zapisy"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_age
+    name: "CAREL Wiek ostatniej odpowiedzi statusu"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    name: "CAREL Energia laczna"
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      if (!std::isfinite(id(carel_r118).state) || !std::isfinite(id(carel_r119).state)) return NAN;
+      return id(carel_r119).state * 1000.0f + id(carel_r118).state;
+  - platform: template
+    id: carel_r0
+    name: "CAREL Tryb sterowania silnikiem"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r1
+    name: "CAREL Czestotliwosc bazowa"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r2
+    name: "CAREL Napiecie bazowe"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r3
+    name: "CAREL Prad znamionowy silnika"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "A"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r4
+    name: "CAREL Wspolczynnik mocy"
+    update_interval: never
+    accuracy_decimals: 2
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r5
+    name: "CAREL Limit pradu"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r6
+    name: "CAREL Maksymalna czestotliwosc"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r7
+    name: "CAREL Minimalna czestotliwosc"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r8
+    name: "CAREL Zezwolenie na obroty wsteczne"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r9
+    name: "CAREL Redukcja predkosci - prog temperaturowy"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "°C"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r10
+    name: "CAREL Czestotliwosc zabroniona"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r11
+    name: "CAREL Pasmo zabronione"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r12
+    name: "CAREL Profil predkosci F1"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r13
+    name: "CAREL Profil predkosci F2"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r14
+    name: "CAREL Profil predkosci F3"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r15
+    name: "CAREL Przyspieszenie 1"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r16
+    name: "CAREL Przyspieszenie 2"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r17
+    name: "CAREL Przyspieszenie 3"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r18
+    name: "CAREL Przyspieszenie 4"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r19
+    name: "CAREL Opoznienie 1"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r20
+    name: "CAREL Opoznienie 2"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r21
+    name: "CAREL Opoznienie 3"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r22
+    name: "CAREL Tryb profilu predkosci"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r23
+    name: "CAREL Hamowanie"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r24
+    name: "CAREL Kod czestotliwosci przelaczania"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r25
+    name: "CAREL Redukcja czestotliwosci przelaczania"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r26
+    name: "CAREL Konfiguracja przekaznika"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r27
+    name: "CAREL Alarm PTC zezwolenie"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r28
+    name: "CAREL Opoznienie alarmu PTC"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r29
+    name: "CAREL Timeout komunikacji"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r30
+    name: "CAREL Kod baudrate"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r31
+    name: "CAREL Kod parzystosci"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r32
+    name: "CAREL Adres bazowy"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r33
+    name: "CAREL Tryb zatrzymania"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r34
+    name: "CAREL Flying restart"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r35
+    name: "CAREL Podbicie V/f"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r36
+    name: "CAREL Korekta czestotliwosci V/f"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r37
+    name: "CAREL Korekta napiecia V/f"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r45
+    name: "CAREL Prad magnesujacy"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "A"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r46
+    name: "CAREL Rezystancja stojana Rs miedzyfazowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "Ω"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r47
+    name: "CAREL Rezystancja wirnika"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "Ω"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r48
+    name: "CAREL Indukcyjnosc Ld Ls"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "mH"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r49
+    name: "CAREL Wspolczynnik rozproszenia RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r50
+    name: "CAREL Indukcyjnosc Lq"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "mH"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r51
+    name: "CAREL Czas magnesowania"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "ms"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r53
+    name: "CAREL Limit pradu regeneracji"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r54
+    name: "CAREL Limit pradu kontroli przepiecia"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r55
+    name: "CAREL Wzmocnienie Kp"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r56
+    name: "CAREL Czas Ti"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "ms"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r57
+    name: "CAREL Prad startowy"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r58
+    name: "CAREL Limit czestotliwosci pradu startowego"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r100
+    name: "CAREL Polecenie RUN STOP odczyt"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r101
+    name: "CAREL Polecenie RESET odczyt"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r102
+    name: "CAREL Zadana czestotliwosc"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r103
+    name: "CAREL Stan polecenia autotuning"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r104
+    name: "CAREL Stan falownika kod"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r105
+    name: "CAREL Kod alarmu"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r106
+    name: "CAREL Rejestr statusu"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r107
+    name: "CAREL Rejestr predkosci"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r108
+    name: "CAREL Czestotliwosc silnika"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r109
+    name: "CAREL Prad silnika"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "A"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r110
+    name: "CAREL Moc silnika"
+    update_interval: never
+    accuracy_decimals: 2
+    unit_of_measurement: "kW"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r111
+    name: "CAREL Napiecie silnika"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r113
+    name: "CAREL Napiecie szyny DC"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r114
+    name: "CAREL Temperatura falownika"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "°C"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r115
+    name: "CAREL Czas pod napieciem"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "h"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r116
+    name: "CAREL Czas pracy napedu"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "h"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r117
+    name: "CAREL Czas pracy od alarmu"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "h"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r118
+    name: "CAREL Licznik energii reszta"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "kWh"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r119
+    name: "CAREL Licznik energii MWh"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "MWh"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r120
+    name: "CAREL Adres sieciowy"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r121
+    name: "CAREL Adres DIP"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r122
+    name: "CAREL Kod bledu Modbus"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r123
+    name: "CAREL Licznik bledow Modbus"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r124
+    name: "CAREL Kod aktualnej czestotliwosci przelaczania"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r125
+    name: "CAREL Czestotliwosc przed rampa"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r126
+    name: "CAREL Czestotliwosc po rampie"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r132
+    name: "CAREL Czestotliwosc wirnika"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r134
+    name: "CAREL Tetnienia szyny DC"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r137
+    name: "CAREL Historia alarm 1"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r138
+    name: "CAREL Historia alarm 2"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r139
+    name: "CAREL Historia alarm 3"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r140
+    name: "CAREL Historia alarm 4"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r141
+    name: "CAREL Wersja bootloadera"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r142
+    name: "CAREL Wersja firmware kod"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r143
+    name: "CAREL Checksum firmware"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r144
+    name: "CAREL Wersja sterowania silnikiem"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r145
+    name: "CAREL Numer seryjny slowo 1"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r146
+    name: "CAREL Numer seryjny slowo 2"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r147
+    name: "CAREL Numer seryjny slowo 3"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r148
+    name: "CAREL Numer seryjny slowo 4"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r149
+    name: "CAREL Identyfikator sprzetu"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+number:
+  - platform: template
+    id: carel_w0
+    name: "CAREL Ustaw R0 - Tryb sterowania silnikiem"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 2
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 0;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w1
+    name: "CAREL Ustaw R1 - Czestotliwosc bazowa"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 25
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 1;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w2
+    name: "CAREL Ustaw R2 - Napiecie bazowe"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 25
+    max_value: 500
+    step: 1
+    unit_of_measurement: "V"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 2;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w3
+    name: "CAREL Ustaw R3 - Prad znamionowy silnika"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 5.6
+    max_value: 22.5
+    step: 0.1
+    unit_of_measurement: "A"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 3;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w4
+    name: "CAREL Ustaw R4 - Wspolczynnik mocy"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 1
+    step: 0.01
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.01f));
+          id(carel_target) = 4;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w5
+    name: "CAREL Ustaw R5 - Limit pradu"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 200
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 5;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w6
+    name: "CAREL Ustaw R6 - Maksymalna czestotliwosc"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 6;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w7
+    name: "CAREL Ustaw R7 - Minimalna czestotliwosc"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 7;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w8
+    name: "CAREL Ustaw R8 - Zezwolenie na obroty wsteczne"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 1
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 8;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w9
+    name: "CAREL Ustaw R9 - Redukcja predkosci - prog temperaturowy"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 10
+    step: 1
+    unit_of_measurement: "°C"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 9;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w10
+    name: "CAREL Ustaw R10 - Czestotliwosc zabroniona"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 10;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w11
+    name: "CAREL Ustaw R11 - Pasmo zabronione"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 11;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w12
+    name: "CAREL Ustaw R12 - Profil predkosci F1"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 12;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w13
+    name: "CAREL Ustaw R13 - Profil predkosci F2"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 13;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w14
+    name: "CAREL Ustaw R14 - Profil predkosci F3"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 14;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w15
+    name: "CAREL Ustaw R15 - Przyspieszenie 1"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 50
+    step: 0.1
+    unit_of_measurement: "Hz/s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 15;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w16
+    name: "CAREL Ustaw R16 - Przyspieszenie 2"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 50
+    step: 0.1
+    unit_of_measurement: "Hz/s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 16;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w17
+    name: "CAREL Ustaw R17 - Przyspieszenie 3"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 50
+    step: 0.1
+    unit_of_measurement: "Hz/s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 17;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w18
+    name: "CAREL Ustaw R18 - Przyspieszenie 4"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 50
+    step: 0.1
+    unit_of_measurement: "Hz/s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 18;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w19
+    name: "CAREL Ustaw R19 - Opoznienie 1"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 600
+    step: 1
+    unit_of_measurement: "s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 19;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w20
+    name: "CAREL Ustaw R20 - Opoznienie 2"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 600
+    step: 1
+    unit_of_measurement: "s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 20;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w21
+    name: "CAREL Ustaw R21 - Opoznienie 3"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 600
+    step: 1
+    unit_of_measurement: "s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 21;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w22
+    name: "CAREL Ustaw R22 - Tryb profilu predkosci"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 3
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 22;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w23
+    name: "CAREL Ustaw R23 - Hamowanie"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 50
+    step: 0.1
+    unit_of_measurement: "Hz/s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 23;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w24
+    name: "CAREL Ustaw R24 - Kod czestotliwosci przelaczania"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 2
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 24;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w25
+    name: "CAREL Ustaw R25 - Redukcja czestotliwosci przelaczania"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 1
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 25;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w26
+    name: "CAREL Ustaw R26 - Konfiguracja przekaznika"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 8
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 26;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w27
+    name: "CAREL Ustaw R27 - Alarm PTC zezwolenie"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 1
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 27;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w28
+    name: "CAREL Ustaw R28 - Opoznienie alarmu PTC"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 600
+    step: 1
+    unit_of_measurement: "s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 28;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w29
+    name: "CAREL Ustaw R29 - Timeout komunikacji"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 600
+    step: 1
+    unit_of_measurement: "s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 29;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w33
+    name: "CAREL Ustaw R33 - Tryb zatrzymania"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 1
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 33;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w34
+    name: "CAREL Ustaw R34 - Flying restart"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 1
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 34;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w35
+    name: "CAREL Ustaw R35 - Podbicie V/f"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 25
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 35;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w36
+    name: "CAREL Ustaw R36 - Korekta czestotliwosci V/f"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 36;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w37
+    name: "CAREL Ustaw R37 - Korekta napiecia V/f"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 37;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w45
+    name: "CAREL Ustaw R45 - Prad magnesujacy"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 22.5
+    step: 0.1
+    unit_of_measurement: "A"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 45;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w46
+    name: "CAREL Ustaw R46 - Rezystancja stojana Rs miedzyfazowa"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 38.5
+    step: 0.001
+    unit_of_measurement: "Ω"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.001f));
+          id(carel_target) = 46;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w47
+    name: "CAREL Ustaw R47 - Rezystancja wirnika"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 38.5
+    step: 0.001
+    unit_of_measurement: "Ω"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.001f));
+          id(carel_target) = 47;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w48
+    name: "CAREL Ustaw R48 - Indukcyjnosc Ld Ls"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 613
+    step: 0.1
+    unit_of_measurement: "mH"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 48;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w49
+    name: "CAREL Ustaw R49 - Wspolczynnik rozproszenia RAW"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 250
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 49;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w50
+    name: "CAREL Ustaw R50 - Indukcyjnosc Lq"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 613
+    step: 0.1
+    unit_of_measurement: "mH"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 50;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w51
+    name: "CAREL Ustaw R51 - Czas magnesowania"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 30000
+    step: 1
+    unit_of_measurement: "ms"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 51;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w53
+    name: "CAREL Ustaw R53 - Limit pradu regeneracji"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 200
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 53;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w54
+    name: "CAREL Ustaw R54 - Limit pradu kontroli przepiecia"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 200
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 54;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w55
+    name: "CAREL Ustaw R55 - Wzmocnienie Kp"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0.1
+    max_value: 200
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 55;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w56
+    name: "CAREL Ustaw R56 - Czas Ti"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 1
+    max_value: 1000
+    step: 1
+    unit_of_measurement: "ms"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 56;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w57
+    name: "CAREL Ustaw R57 - Prad startowy"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 57;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w58
+    name: "CAREL Ustaw R58 - Limit czestotliwosci pradu startowego"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 58;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w102
+    name: "CAREL Ustaw R102 - Zadana czestotliwosc"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 102;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+button:
+  - platform: template
+    name: "CAREL STOP - R100"
+    on_press:
+      - lambda: |-
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = 0;
+          id(carel_target) = 100;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    name: "CAREL Kasuj alarm - R101"
+    on_press:
+      - lambda: |-
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = 1;
+          id(carel_target) = 101;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: restart
+    name: "Restart kontrolera"
+interval:
+  - interval: 50ms
+    then:
+      - lambda: |-
+          const uint32_t p = millis() % 2000u;
+          const bool on = id(carel_link).state ? p < 1000u : (p < 150u || (p >= 350u && p < 500u));
+          if (on) id(scanner_led).turn_on(); else id(scanner_led).turn_off();
+          if (id(carel_arm).state && uint32_t(millis()-id(carel_arm_ms)) >= 60000u) id(carel_arm).turn_off();
+  - interval: 20ms
+    then:
+      - lambda: |-
+          if (!id(carel_boot_ok)) return;
+          struct Group { uint16_t addr, count; uint32_t period; };
+          static const Group groups[] = {{100u,12u,1000u},{113u,2u,2000u},{125u,2u,2000u},{132u,1u,2000u},{134u,1u,2000u},{0u,16u,30000u},{16u,16u,30000u},{32u,6u,30000u},{45u,7u,30000u},{53u,6u,30000u},{115u,5u,30000u},{120u,5u,5000u},{137u,13u,30000u}};
+          constexpr size_t ng = sizeof(groups)/sizeof(groups[0]);
+          static uint32_t due[ng] = {}, sent = 0, last_end = 0, last_fast = 0, last_diag = 0;
+          static uint32_t tx = 0, rx_count = 0, good = 0, bad = 0, exc = 0, writes = 0;
+          static uint8_t fails[ng] = {}, phase = 0;
+          static bool pending = false, overflow = false, seen_fast = false;
+          static int group = -1;
+          static uint16_t address = 0, quantity = 0;
+          static uint8_t fc = 3, req[8], rx[128];
+          static size_t n = 0;
+          static int target = -1, value = 0;
+          auto *u = id(scanner_uart);
+          const uint32_t now = millis();
+          const auto crc = [](const uint8_t *p, size_t count) -> uint16_t {
+            uint16_t c = 0xFFFF;
+            for (size_t j=0; j<count; ++j) {
+              c ^= p[j];
+              for (int k=0; k<8; ++k) c=(c&1u)?((c>>1)^0xA001u):(c>>1);
+            }
+            return c;
+          };
+          const auto publish = [&](uint16_t reg, uint16_t raw) {
+            switch(reg) {
+              case 0: id(carel_r0).publish_state(raw * 1.0f); id(carel_w0).publish_state(raw * 1.0f); break;
+              case 1: id(carel_r1).publish_state(raw * 0.1f); id(carel_w1).publish_state(raw * 0.1f); break;
+              case 2: id(carel_r2).publish_state(raw * 1.0f); id(carel_w2).publish_state(raw * 1.0f); break;
+              case 3: id(carel_r3).publish_state(raw * 0.1f); id(carel_w3).publish_state(raw * 0.1f); break;
+              case 4: id(carel_r4).publish_state(raw * 0.01f); id(carel_w4).publish_state(raw * 0.01f); break;
+              case 5: id(carel_r5).publish_state(raw * 0.1f); id(carel_w5).publish_state(raw * 0.1f); break;
+              case 6: id(carel_r6).publish_state(raw * 0.1f); id(carel_w6).publish_state(raw * 0.1f); break;
+              case 7: id(carel_r7).publish_state(raw * 0.1f); id(carel_w7).publish_state(raw * 0.1f); break;
+              case 8: id(carel_r8).publish_state(raw * 1.0f); id(carel_w8).publish_state(raw * 1.0f); break;
+              case 9: id(carel_r9).publish_state(raw * 1.0f); id(carel_w9).publish_state(raw * 1.0f); break;
+              case 10: id(carel_r10).publish_state(raw * 0.1f); id(carel_w10).publish_state(raw * 0.1f); break;
+              case 11: id(carel_r11).publish_state(raw * 0.1f); id(carel_w11).publish_state(raw * 0.1f); break;
+              case 12: id(carel_r12).publish_state(raw * 0.1f); id(carel_w12).publish_state(raw * 0.1f); break;
+              case 13: id(carel_r13).publish_state(raw * 0.1f); id(carel_w13).publish_state(raw * 0.1f); break;
+              case 14: id(carel_r14).publish_state(raw * 0.1f); id(carel_w14).publish_state(raw * 0.1f); break;
+              case 15: id(carel_r15).publish_state(raw * 0.1f); id(carel_w15).publish_state(raw * 0.1f); break;
+              case 16: id(carel_r16).publish_state(raw * 0.1f); id(carel_w16).publish_state(raw * 0.1f); break;
+              case 17: id(carel_r17).publish_state(raw * 0.1f); id(carel_w17).publish_state(raw * 0.1f); break;
+              case 18: id(carel_r18).publish_state(raw * 0.1f); id(carel_w18).publish_state(raw * 0.1f); break;
+              case 19: id(carel_r19).publish_state(raw * 1.0f); id(carel_w19).publish_state(raw * 1.0f); break;
+              case 20: id(carel_r20).publish_state(raw * 1.0f); id(carel_w20).publish_state(raw * 1.0f); break;
+              case 21: id(carel_r21).publish_state(raw * 1.0f); id(carel_w21).publish_state(raw * 1.0f); break;
+              case 22: id(carel_r22).publish_state(raw * 1.0f); id(carel_w22).publish_state(raw * 1.0f); break;
+              case 23: id(carel_r23).publish_state(raw * 0.1f); id(carel_w23).publish_state(raw * 0.1f); break;
+              case 24: id(carel_r24).publish_state(raw * 1.0f); id(carel_w24).publish_state(raw * 1.0f); break;
+              case 25: id(carel_r25).publish_state(raw * 1.0f); id(carel_w25).publish_state(raw * 1.0f); break;
+              case 26: id(carel_r26).publish_state(raw * 1.0f); id(carel_w26).publish_state(raw * 1.0f); break;
+              case 27: id(carel_r27).publish_state(raw * 1.0f); id(carel_w27).publish_state(raw * 1.0f); break;
+              case 28: id(carel_r28).publish_state(raw * 1.0f); id(carel_w28).publish_state(raw * 1.0f); break;
+              case 29: id(carel_r29).publish_state(raw * 1.0f); id(carel_w29).publish_state(raw * 1.0f); break;
+              case 30: id(carel_r30).publish_state(raw * 1.0f); break;
+              case 31: id(carel_r31).publish_state(raw * 1.0f); break;
+              case 32: id(carel_r32).publish_state(raw * 1.0f); break;
+              case 33: id(carel_r33).publish_state(raw * 1.0f); id(carel_w33).publish_state(raw * 1.0f); break;
+              case 34: id(carel_r34).publish_state(raw * 1.0f); id(carel_w34).publish_state(raw * 1.0f); break;
+              case 35: id(carel_r35).publish_state(raw * 0.1f); id(carel_w35).publish_state(raw * 0.1f); break;
+              case 36: id(carel_r36).publish_state(raw * 0.1f); id(carel_w36).publish_state(raw * 0.1f); break;
+              case 37: id(carel_r37).publish_state(raw * 0.1f); id(carel_w37).publish_state(raw * 0.1f); break;
+              case 45: id(carel_r45).publish_state(raw * 0.1f); id(carel_w45).publish_state(raw * 0.1f); break;
+              case 46: id(carel_r46).publish_state(raw * 0.001f); id(carel_w46).publish_state(raw * 0.001f); break;
+              case 47: id(carel_r47).publish_state(raw * 0.001f); id(carel_w47).publish_state(raw * 0.001f); break;
+              case 48: id(carel_r48).publish_state(raw * 0.1f); id(carel_w48).publish_state(raw * 0.1f); break;
+              case 49: id(carel_r49).publish_state(raw * 1.0f); id(carel_w49).publish_state(raw * 1.0f); break;
+              case 50: id(carel_r50).publish_state(raw * 0.1f); id(carel_w50).publish_state(raw * 0.1f); break;
+              case 51: id(carel_r51).publish_state(raw * 1.0f); id(carel_w51).publish_state(raw * 1.0f); break;
+              case 53: id(carel_r53).publish_state(raw * 0.1f); id(carel_w53).publish_state(raw * 0.1f); break;
+              case 54: id(carel_r54).publish_state(raw * 0.1f); id(carel_w54).publish_state(raw * 0.1f); break;
+              case 55: id(carel_r55).publish_state(raw * 0.1f); id(carel_w55).publish_state(raw * 0.1f); break;
+              case 56: id(carel_r56).publish_state(raw * 1.0f); id(carel_w56).publish_state(raw * 1.0f); break;
+              case 57: id(carel_r57).publish_state(raw * 0.1f); id(carel_w57).publish_state(raw * 0.1f); break;
+              case 58: id(carel_r58).publish_state(raw * 0.1f); id(carel_w58).publish_state(raw * 0.1f); break;
+              case 100: id(carel_r100).publish_state(raw * 1.0f); break;
+              case 101: id(carel_r101).publish_state(raw * 1.0f); break;
+              case 102: id(carel_r102).publish_state(raw * 0.1f); id(carel_w102).publish_state(raw * 0.1f); break;
+              case 103: id(carel_r103).publish_state(raw * 1.0f); break;
+              case 104: id(carel_r104).publish_state(raw * 1.0f); break;
+              case 105: id(carel_r105).publish_state(raw * 1.0f); break;
+              case 106: id(carel_r106).publish_state(raw * 1.0f); break;
+              case 107: id(carel_r107).publish_state(raw * 1.0f); break;
+              case 108: id(carel_r108).publish_state(raw * 0.1f); break;
+              case 109: id(carel_r109).publish_state(raw * 0.1f); break;
+              case 110: id(carel_r110).publish_state(raw * 0.01f); break;
+              case 111: id(carel_r111).publish_state(raw * 1.0f); break;
+              case 113: id(carel_r113).publish_state(raw * 1.0f); break;
+              case 114: id(carel_r114).publish_state(int16_t(raw) * 1.0f); break;
+              case 115: id(carel_r115).publish_state(raw * 1.0f); break;
+              case 116: id(carel_r116).publish_state(raw * 1.0f); break;
+              case 117: id(carel_r117).publish_state(raw * 1.0f); break;
+              case 118: id(carel_r118).publish_state(raw * 0.1f); break;
+              case 119: id(carel_r119).publish_state(raw * 1.0f); break;
+              case 120: id(carel_r120).publish_state(raw * 1.0f); break;
+              case 121: id(carel_r121).publish_state(raw * 1.0f); break;
+              case 122: id(carel_r122).publish_state(raw * 1.0f); break;
+              case 123: id(carel_r123).publish_state(raw * 1.0f); break;
+              case 124: id(carel_r124).publish_state(raw * 1.0f); break;
+              case 125: id(carel_r125).publish_state(raw * 0.1f); break;
+              case 126: id(carel_r126).publish_state(raw * 0.1f); break;
+              case 132: id(carel_r132).publish_state(raw * 0.1f); break;
+              case 134: id(carel_r134).publish_state(raw * 1.0f); break;
+              case 137: id(carel_r137).publish_state(raw * 1.0f); break;
+              case 138: id(carel_r138).publish_state(raw * 1.0f); break;
+              case 139: id(carel_r139).publish_state(raw * 1.0f); break;
+              case 140: id(carel_r140).publish_state(raw * 1.0f); break;
+              case 141: id(carel_r141).publish_state(raw * 1.0f); break;
+              case 142: id(carel_r142).publish_state(raw * 1.0f); break;
+              case 143: id(carel_r143).publish_state(raw * 1.0f); break;
+              case 144: id(carel_r144).publish_state(raw * 1.0f); break;
+              case 145: id(carel_r145).publish_state(raw * 1.0f); break;
+              case 146: id(carel_r146).publish_state(raw * 1.0f); break;
+              case 147: id(carel_r147).publish_state(raw * 1.0f); break;
+              case 148: id(carel_r148).publish_state(raw * 1.0f); break;
+              case 149: id(carel_r149).publish_state(raw * 1.0f); break;
+            }
+          };
+          const auto invalidate = [&](uint16_t reg) {
+            switch(reg) {
+              case 0: id(carel_r0).publish_state(NAN); id(carel_w0).publish_state(NAN); break;
+              case 1: id(carel_r1).publish_state(NAN); id(carel_w1).publish_state(NAN); break;
+              case 2: id(carel_r2).publish_state(NAN); id(carel_w2).publish_state(NAN); break;
+              case 3: id(carel_r3).publish_state(NAN); id(carel_w3).publish_state(NAN); break;
+              case 4: id(carel_r4).publish_state(NAN); id(carel_w4).publish_state(NAN); break;
+              case 5: id(carel_r5).publish_state(NAN); id(carel_w5).publish_state(NAN); break;
+              case 6: id(carel_r6).publish_state(NAN); id(carel_w6).publish_state(NAN); break;
+              case 7: id(carel_r7).publish_state(NAN); id(carel_w7).publish_state(NAN); break;
+              case 8: id(carel_r8).publish_state(NAN); id(carel_w8).publish_state(NAN); break;
+              case 9: id(carel_r9).publish_state(NAN); id(carel_w9).publish_state(NAN); break;
+              case 10: id(carel_r10).publish_state(NAN); id(carel_w10).publish_state(NAN); break;
+              case 11: id(carel_r11).publish_state(NAN); id(carel_w11).publish_state(NAN); break;
+              case 12: id(carel_r12).publish_state(NAN); id(carel_w12).publish_state(NAN); break;
+              case 13: id(carel_r13).publish_state(NAN); id(carel_w13).publish_state(NAN); break;
+              case 14: id(carel_r14).publish_state(NAN); id(carel_w14).publish_state(NAN); break;
+              case 15: id(carel_r15).publish_state(NAN); id(carel_w15).publish_state(NAN); break;
+              case 16: id(carel_r16).publish_state(NAN); id(carel_w16).publish_state(NAN); break;
+              case 17: id(carel_r17).publish_state(NAN); id(carel_w17).publish_state(NAN); break;
+              case 18: id(carel_r18).publish_state(NAN); id(carel_w18).publish_state(NAN); break;
+              case 19: id(carel_r19).publish_state(NAN); id(carel_w19).publish_state(NAN); break;
+              case 20: id(carel_r20).publish_state(NAN); id(carel_w20).publish_state(NAN); break;
+              case 21: id(carel_r21).publish_state(NAN); id(carel_w21).publish_state(NAN); break;
+              case 22: id(carel_r22).publish_state(NAN); id(carel_w22).publish_state(NAN); break;
+              case 23: id(carel_r23).publish_state(NAN); id(carel_w23).publish_state(NAN); break;
+              case 24: id(carel_r24).publish_state(NAN); id(carel_w24).publish_state(NAN); break;
+              case 25: id(carel_r25).publish_state(NAN); id(carel_w25).publish_state(NAN); break;
+              case 26: id(carel_r26).publish_state(NAN); id(carel_w26).publish_state(NAN); break;
+              case 27: id(carel_r27).publish_state(NAN); id(carel_w27).publish_state(NAN); break;
+              case 28: id(carel_r28).publish_state(NAN); id(carel_w28).publish_state(NAN); break;
+              case 29: id(carel_r29).publish_state(NAN); id(carel_w29).publish_state(NAN); break;
+              case 30: id(carel_r30).publish_state(NAN); break;
+              case 31: id(carel_r31).publish_state(NAN); break;
+              case 32: id(carel_r32).publish_state(NAN); break;
+              case 33: id(carel_r33).publish_state(NAN); id(carel_w33).publish_state(NAN); break;
+              case 34: id(carel_r34).publish_state(NAN); id(carel_w34).publish_state(NAN); break;
+              case 35: id(carel_r35).publish_state(NAN); id(carel_w35).publish_state(NAN); break;
+              case 36: id(carel_r36).publish_state(NAN); id(carel_w36).publish_state(NAN); break;
+              case 37: id(carel_r37).publish_state(NAN); id(carel_w37).publish_state(NAN); break;
+              case 45: id(carel_r45).publish_state(NAN); id(carel_w45).publish_state(NAN); break;
+              case 46: id(carel_r46).publish_state(NAN); id(carel_w46).publish_state(NAN); break;
+              case 47: id(carel_r47).publish_state(NAN); id(carel_w47).publish_state(NAN); break;
+              case 48: id(carel_r48).publish_state(NAN); id(carel_w48).publish_state(NAN); break;
+              case 49: id(carel_r49).publish_state(NAN); id(carel_w49).publish_state(NAN); break;
+              case 50: id(carel_r50).publish_state(NAN); id(carel_w50).publish_state(NAN); break;
+              case 51: id(carel_r51).publish_state(NAN); id(carel_w51).publish_state(NAN); break;
+              case 53: id(carel_r53).publish_state(NAN); id(carel_w53).publish_state(NAN); break;
+              case 54: id(carel_r54).publish_state(NAN); id(carel_w54).publish_state(NAN); break;
+              case 55: id(carel_r55).publish_state(NAN); id(carel_w55).publish_state(NAN); break;
+              case 56: id(carel_r56).publish_state(NAN); id(carel_w56).publish_state(NAN); break;
+              case 57: id(carel_r57).publish_state(NAN); id(carel_w57).publish_state(NAN); break;
+              case 58: id(carel_r58).publish_state(NAN); id(carel_w58).publish_state(NAN); break;
+              case 100: id(carel_r100).publish_state(NAN); break;
+              case 101: id(carel_r101).publish_state(NAN); break;
+              case 102: id(carel_r102).publish_state(NAN); id(carel_w102).publish_state(NAN); break;
+              case 103: id(carel_r103).publish_state(NAN); break;
+              case 104: id(carel_r104).publish_state(NAN); break;
+              case 105: id(carel_r105).publish_state(NAN); break;
+              case 106: id(carel_r106).publish_state(NAN); break;
+              case 107: id(carel_r107).publish_state(NAN); break;
+              case 108: id(carel_r108).publish_state(NAN); break;
+              case 109: id(carel_r109).publish_state(NAN); break;
+              case 110: id(carel_r110).publish_state(NAN); break;
+              case 111: id(carel_r111).publish_state(NAN); break;
+              case 113: id(carel_r113).publish_state(NAN); break;
+              case 114: id(carel_r114).publish_state(NAN); break;
+              case 115: id(carel_r115).publish_state(NAN); break;
+              case 116: id(carel_r116).publish_state(NAN); break;
+              case 117: id(carel_r117).publish_state(NAN); break;
+              case 118: id(carel_r118).publish_state(NAN); break;
+              case 119: id(carel_r119).publish_state(NAN); break;
+              case 120: id(carel_r120).publish_state(NAN); break;
+              case 121: id(carel_r121).publish_state(NAN); break;
+              case 122: id(carel_r122).publish_state(NAN); break;
+              case 123: id(carel_r123).publish_state(NAN); break;
+              case 124: id(carel_r124).publish_state(NAN); break;
+              case 125: id(carel_r125).publish_state(NAN); break;
+              case 126: id(carel_r126).publish_state(NAN); break;
+              case 132: id(carel_r132).publish_state(NAN); break;
+              case 134: id(carel_r134).publish_state(NAN); break;
+              case 137: id(carel_r137).publish_state(NAN); break;
+              case 138: id(carel_r138).publish_state(NAN); break;
+              case 139: id(carel_r139).publish_state(NAN); break;
+              case 140: id(carel_r140).publish_state(NAN); break;
+              case 141: id(carel_r141).publish_state(NAN); break;
+              case 142: id(carel_r142).publish_state(NAN); break;
+              case 143: id(carel_r143).publish_state(NAN); break;
+              case 144: id(carel_r144).publish_state(NAN); break;
+              case 145: id(carel_r145).publish_state(NAN); break;
+              case 146: id(carel_r146).publish_state(NAN); break;
+              case 147: id(carel_r147).publish_state(NAN); break;
+              case 148: id(carel_r148).publish_state(NAN); break;
+              case 149: id(carel_r149).publish_state(NAN); break;
+            }
+          };
+          const auto word = [&](size_t i)->uint16_t { return uint16_t((uint16_t(rx[3+2*i])<<8)|rx[4+2*i]); };
+          const auto allowed = [](int reg,int v)->bool {
+            switch(reg) {
+              case 0: return v >= 0 && v <= 2;
+              case 1: return v >= 250 && v <= 5000;
+              case 2: return v >= 25 && v <= 500;
+              case 3: return v >= 56 && v <= 225;
+              case 4: return v >= 0 && v <= 100;
+              case 5: return v >= 0 && v <= 2000;
+              case 6: return v >= 0 && v <= 5000;
+              case 7: return v >= 0 && v <= 5000;
+              case 8: return v >= 0 && v <= 1;
+              case 9: return v >= 0 && v <= 10;
+              case 10: return v >= 0 && v <= 5000;
+              case 11: return v >= 0 && v <= 5000;
+              case 12: return v >= 0 && v <= 5000;
+              case 13: return v >= 0 && v <= 5000;
+              case 14: return v >= 0 && v <= 5000;
+              case 15: return v >= 0 && v <= 500;
+              case 16: return v >= 0 && v <= 500;
+              case 17: return v >= 0 && v <= 500;
+              case 18: return v >= 0 && v <= 500;
+              case 19: return v >= 0 && v <= 600;
+              case 20: return v >= 0 && v <= 600;
+              case 21: return v >= 0 && v <= 600;
+              case 22: return v >= 0 && v <= 3;
+              case 23: return v >= 0 && v <= 500;
+              case 24: return v >= 0 && v <= 2;
+              case 25: return v >= 0 && v <= 1;
+              case 26: return v >= 0 && v <= 8;
+              case 27: return v >= 0 && v <= 1;
+              case 28: return v >= 0 && v <= 600;
+              case 29: return v >= 0 && v <= 600;
+              case 33: return v >= 0 && v <= 1;
+              case 34: return v >= 0 && v <= 1;
+              case 35: return v >= 0 && v <= 250;
+              case 36: return v >= 0 && v <= 1000;
+              case 37: return v >= 0 && v <= 1000;
+              case 45: return v >= 0 && v <= 225;
+              case 46: return v >= 0 && v <= 38500;
+              case 47: return v >= 0 && v <= 38500;
+              case 48: return v >= 0 && v <= 6130;
+              case 49: return v >= 0 && v <= 250;
+              case 50: return v >= 0 && v <= 6130;
+              case 51: return v >= 0 && v <= 30000;
+              case 53: return v >= 0 && v <= 2000;
+              case 54: return v >= 0 && v <= 2000;
+              case 55: return v >= 1 && v <= 2000;
+              case 56: return v >= 1 && v <= 1000;
+              case 57: return v >= 0 && v <= 1000;
+              case 58: return v >= 0 && v <= 1000;
+              case 102: return v >= 0 && v <= 5000;
+              case 100: return v==0;
+              case 101: return v==1;
+              default: return false;
+            }
+          };
+          const auto fail_write = [&](const char *why) {
+            std::string msg = phase>=5 ? "UWAGA - zapis mozliwy; sprawdz odczyt: " : "Zapis zablokowany: ";
+            msg += why;
+            id(carel_write_status).publish_state(msg);
+            ESP_LOGW("carel_live", "%s",msg.c_str());
+            phase=0; target=-1; id(carel_target)=-1;
+          };
+          const auto end_poll = [&](bool ok) {
+            if(group<0) return;
+            if(ok) fails[group]=0;
+            else {
+              if(fails[group]<3) ++fails[group];
+              if(fails[group]>=3) {
+                for(uint16_t j=0;j<groups[group].count;++j) invalidate(groups[group].addr+j);
+              }
+            }
+            due[group]=millis()+groups[group].period;
+            group=-1;
+          };
+          if (seen_fast && uint32_t(now-last_fast)>=3500u) {
+            seen_fast=false;
+            id(carel_link).publish_state(false);
+            id(carel_arm).turn_off();
+          }
+          if (uint32_t(now-last_diag)>=1000u) {
+            last_diag=now;
+            id(carel_tx).publish_state(tx); id(carel_rx).publish_state(rx_count);
+            id(carel_good).publish_state(good); id(carel_bad).publish_state(bad);
+            id(carel_exc).publish_state(exc); id(carel_writes).publish_state(writes);
+            id(carel_age).publish_state(seen_fast ? float(uint32_t(now-last_fast)/1000u) : NAN);
+          }
+          if (!pending) {
+            if(uint32_t(now-last_end)<50u) return;
+            if (!phase && id(carel_target)>=0) {
+              target=id(carel_target); value=id(carel_target_value);
+              if(!seen_fast || !allowed(target,value)) { fail_write("brak swiezego statusu lub zakres"); return; }
+              phase=1;
+            }
+            fc=3; group=-1; uint16_t data=1;
+            if(phase) {
+              switch(phase) {
+                case 1: address=149; data=1; break;
+                case 2: address=0; data=8; break;
+                case 3: address=30; data=3; break;
+                case 4: address=100; data=9; break;
+                case 5: address=uint16_t(target); fc=6; data=uint16_t(value); break;
+                case 6: address=uint16_t(target); data=1; break;
+                case 7: address=101; fc=6; data=0; break;
+                case 8: address=101; data=1; break;
+                default: fail_write("nieznany etap"); return;
+              }
+            } else {
+              int32_t late=-1;
+              for(size_t j=0;j<ng;++j) {
+                const int32_t d=int32_t(now-due[j]);
+                if(d>=0 && d>late) { late=d; group=int(j); }
+              }
+              if(group<0) return;
+              address=groups[group].addr; data=groups[group].count;
+            }
+            quantity=(fc==3)?data:0;
+            req[0]=1; req[1]=fc; req[2]=address>>8; req[3]=address&255;
+            req[4]=data>>8; req[5]=data&255;
+            const uint16_t c=crc(req,6); req[6]=c&255; req[7]=c>>8;
+            uint8_t b;
+            while(u->available() && u->read_byte(&b)) {}
+            n=0; overflow=false;
+            ESP_LOGD("carel_live","TX FC%02X reg=%u data=%u phase=%u",unsigned(fc),unsigned(address),unsigned(data),unsigned(phase));
+            id(scanner_de).turn_on(); delayMicroseconds(30);
+            u->write_array(req,8);
+            const auto result=u->flush();
+            id(scanner_de).turn_off(); ++tx;
+            if(result!=uart::UARTFlushResult::UART_FLUSH_RESULT_SUCCESS) {
+              ++bad; last_end=millis();
+              if(phase) fail_write("UART flush"); else end_poll(false);
+              return;
+            }
+            sent=millis(); pending=true; return;
+          }
+          uint8_t b;
+          while(u->available() && u->read_byte(&b)) {
+            ++rx_count;
+            if(n<sizeof(rx)) rx[n++]=b; else overflow=true;
+          }
+          const size_t expected=fc==6?8:5+2*quantity;
+          const bool exception=n==5 && rx[0]==1 && rx[1]==(fc|0x80) &&
+            crc(rx,3)==uint16_t(rx[3]|(uint16_t(rx[4])<<8));
+          bool ok=!overflow && n==expected && rx[0]==1 && rx[1]==fc &&
+            crc(rx,expected-2)==uint16_t(rx[expected-2]|(uint16_t(rx[expected-1])<<8));
+          if(ok && fc==3) ok=rx[2]==2*quantity;
+          if(ok && fc==6) for(size_t j=0;j<8;++j) if(rx[j]!=req[j]) ok=false;
+          if(!ok && !exception && uint32_t(now-sent)<200u) return;
+          pending=false; last_end=millis();
+          if(!ok) {
+            if(exception) ++exc; else ++bad;
+            ESP_LOGW("carel_live","RX failure reg=%u fc=%u bytes=%u exception=%u",unsigned(address),unsigned(fc),unsigned(n),exception?unsigned(rx[2]):0u);
+            if(phase) fail_write(exception?"wyjatek Modbus":"brak prawidlowej odpowiedzi");
+            else end_poll(false);
+            return;
+          }
+          ++good;
+          if(fc==3) for(uint16_t j=0;j<quantity;++j) publish(address+j,word(j));
+          if(address==100 && fc==3 && quantity>=9) {
+            last_fast=millis(); seen_fast=true;
+            if(!id(carel_link).state) id(carel_link).publish_state(true);
+          }
+          if(!phase) { end_poll(true); return; }
+          if(phase==1 && word(0)!=4022) { fail_write("niezgodny identyfikator sprzetu"); return; }
+          if(phase==2) {
+            const uint16_t mode=word(0), rated=word(3), maxf=word(6), minf=word(7);
+            if(mode>2 || (target==6 && value<minf) || (target==7 && value>maxf) ||
+               (target==102 && (value<minf || value>maxf)) || (target==45 && value>rated) ||
+               (target==8 && value!=0) || (target==29 && value==0) ||
+               (target==4 && ((mode==0 && value!=100) || (value!=0 && value<50) || (mode==2 && value<50))) ||
+               ((target==45||target==47||target==49) && mode!=1) ||
+               ((target==35||target==36||target==37) && mode!=2) ||
+               (target==34 && mode==0) || (target==50 && mode!=0) ||
+               ((target==46||target==48||target==5||target==53||target==54||target==55||target==56||target==57||target==58) && mode==2)) {
+              fail_write("ograniczenie trybu silnika, limitow lub zabezpieczen"); return;
+            }
+          }
+          if(phase==3 && (word(0)!=1 || word(1)!=0 || word(2)!=1)) {
+            fail_write("oczekujace lub inne parametry komunikacji"); return;
+          }
+          if(phase==4) {
+            const uint16_t command=word(0), reset=word(1), tune=word(3), state=word(4), status=word(6), freq=word(8);
+            if((target!=100 && (command&1u)) || tune!=0 || state==1 || !(status&1u) || (status&0x80u) || freq!=0 || (target==101 && reset!=0)) {
+              fail_write("wymagany STOP, otwarte STO i brak autotuningu"); return;
+            }
+          }
+          if(phase==5 && target==101) { phase=7; return; }
+          if(phase==7) { phase=8; return; }
+          if(phase==6 || phase==8) {
+            if(word(0)!=uint16_t(phase==8?0:value)) { fail_write("odczyt zwrotny niezgodny"); return; }
+            ++writes;
+            char msg[100];
+            snprintf(msg,sizeof(msg),"Potwierdzono FC06 i FC03: R%d = %u",target,unsigned(word(0)));
+            id(carel_write_status).publish_state(msg);
+            ESP_LOGI("carel_live","%s",msg);
+            for(size_t j=0;j<ng;++j) if(target>=groups[j].addr && target<groups[j].addr+groups[j].count) due[j]=millis();
+            phase=0; target=-1; id(carel_target)=-1; return;
+          }
+          ++phase;
