@@ -1,0 +1,3949 @@
+# AVERON v0.5.2: CAREL ID 1 + LSP-INT ID 24 on one shared UART.
+# Commissioning only. No automatic writes, no compressor RUN, no output loads.
+# LSP-INT FW 3122 (legacy) or 3123 (corrected measurements); both restore EEPROM outputs and lack a watchdog.
+# AVERON CAREL PSD0 continuous commissioning controller v0.4.0.
+# PSD0022400, HW 4022, 19200 8N2, slave 1. Manual +0300050EN rev 2.3.
+# FC03 polling + guarded FC06; no writes on boot, no RUN, no autotune.
+# Bench only: motor physically disconnected, STO open, no external loads.
+# Replace all other hardware/CAREL packages. One master only.
+esphome:
+  project:
+    name: averon.heatpump
+    version: "averon-carel-lsp-int-0.5.2"
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          id(scanner_de).turn_off();
+          const esp_err_t err = gpio_pullup_dis(GPIO_NUM_20);
+          id(carel_boot_ok) = err == ESP_OK;
+          ESP_LOGI("carel_live", "GPIO20 pull-up disable: %s (%d)", esp_err_to_name(err), int(err));
+          id(kamod_rx_pullup_status).publish_state(err == ESP_OK ? "GPIO20 pull-up OFF (API OK)" : "Blad wylaczenia pull-up");
+          id(carel_write_status).publish_state("Zapis zablokowany do uzbrojenia");
+          id(carel_link).publish_state(false);
+          id(carel_tx).publish_state(0);
+          id(carel_rx).publish_state(0);
+          id(carel_good).publish_state(0);
+          id(carel_bad).publish_state(0);
+          id(carel_exc).publish_state(0);
+          id(carel_writes).publish_state(0);
+          id(lsp_link).publish_state(false);
+          id(lsp_di_valid).publish_state(false);
+          id(lsp_do_valid).publish_state(false);
+          id(lsp_status).publish_state("LSP: zapis tylko zmienionej nastawy");
+          id(lsp_identity).publish_state("Oczekiwanie na ID 24");
+          id(lsp_tx).publish_state(0);
+          id(lsp_rx).publish_state(0);
+          id(lsp_good).publish_state(0);
+          id(lsp_bad).publish_state(0);
+          id(lsp_exc).publish_state(0);
+          id(lsp_writes).publish_state(0);
+          id(carel_w0).publish_state(NAN);
+          id(carel_w1).publish_state(NAN);
+          id(carel_w2).publish_state(NAN);
+          id(carel_w3).publish_state(NAN);
+          id(carel_w4).publish_state(NAN);
+          id(carel_w5).publish_state(NAN);
+          id(carel_w6).publish_state(NAN);
+          id(carel_w7).publish_state(NAN);
+          id(carel_w8).publish_state(NAN);
+          id(carel_w9).publish_state(NAN);
+          id(carel_w10).publish_state(NAN);
+          id(carel_w11).publish_state(NAN);
+          id(carel_w12).publish_state(NAN);
+          id(carel_w13).publish_state(NAN);
+          id(carel_w14).publish_state(NAN);
+          id(carel_w15).publish_state(NAN);
+          id(carel_w16).publish_state(NAN);
+          id(carel_w17).publish_state(NAN);
+          id(carel_w18).publish_state(NAN);
+          id(carel_w19).publish_state(NAN);
+          id(carel_w20).publish_state(NAN);
+          id(carel_w21).publish_state(NAN);
+          id(carel_w22).publish_state(NAN);
+          id(carel_w23).publish_state(NAN);
+          id(carel_w24).publish_state(NAN);
+          id(carel_w25).publish_state(NAN);
+          id(carel_w26).publish_state(NAN);
+          id(carel_w27).publish_state(NAN);
+          id(carel_w28).publish_state(NAN);
+          id(carel_w29).publish_state(NAN);
+          id(carel_w33).publish_state(NAN);
+          id(carel_w34).publish_state(NAN);
+          id(carel_w35).publish_state(NAN);
+          id(carel_w36).publish_state(NAN);
+          id(carel_w37).publish_state(NAN);
+          id(carel_w45).publish_state(NAN);
+          id(carel_w46).publish_state(NAN);
+          id(carel_w47).publish_state(NAN);
+          id(carel_w48).publish_state(NAN);
+          id(carel_w49).publish_state(NAN);
+          id(carel_w50).publish_state(NAN);
+          id(carel_w51).publish_state(NAN);
+          id(carel_w53).publish_state(NAN);
+          id(carel_w54).publish_state(NAN);
+          id(carel_w55).publish_state(NAN);
+          id(carel_w56).publish_state(NAN);
+          id(carel_w57).publish_state(NAN);
+          id(carel_w58).publish_state(NAN);
+          id(carel_w102).publish_state(NAN);
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  baud_rate: 0
+
+api:
+  reboot_timeout: 0s
+wifi:
+  reboot_timeout: 0s
+
+uart:
+  id: scanner_uart
+  tx_pin: GPIO21
+  rx_pin: GPIO20
+  # GPIO10 is controlled explicitly by scanner_de, not UART RTS.
+  baud_rate: 19200
+  data_bits: 8
+  parity: NONE
+  stop_bits: 2
+
+switch:
+  - platform: template
+    id: lsp_do1
+    name: "LSP-INT Triak 1 - ostatnia nastawa"
+    optimistic: false
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(0) << 16) | uint16_t(0xFF00));
+          id(lsp_status).publish_state("Zapis w kolejce");
+    turn_off_action:
+      - lambda: |-
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(0) << 16) | uint16_t(0));
+          id(lsp_status).publish_state("Zapis w kolejce");
+  - platform: template
+    id: lsp_do2
+    name: "LSP-INT Triak 2 - ostatnia nastawa"
+    optimistic: false
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(1) << 16) | uint16_t(0xFF00));
+          id(lsp_status).publish_state("Zapis w kolejce");
+    turn_off_action:
+      - lambda: |-
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(1) << 16) | uint16_t(0));
+          id(lsp_status).publish_state("Zapis w kolejce");
+  - platform: template
+    id: lsp_do3
+    name: "LSP-INT Triak 3 - ostatnia nastawa"
+    optimistic: false
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(2) << 16) | uint16_t(0xFF00));
+          id(lsp_status).publish_state("Zapis w kolejce");
+    turn_off_action:
+      - lambda: |-
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(2) << 16) | uint16_t(0));
+          id(lsp_status).publish_state("Zapis w kolejce");
+  - platform: template
+    id: lsp_do4
+    name: "LSP-INT Triak 4 - ostatnia nastawa"
+    optimistic: false
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(3) << 16) | uint16_t(0xFF00));
+          id(lsp_status).publish_state("Zapis w kolejce");
+    turn_off_action:
+      - lambda: |-
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(3) << 16) | uint16_t(0));
+          id(lsp_status).publish_state("Zapis w kolejce");
+  - platform: template
+    id: carel_arm
+    name: "CAREL Uzbroj jeden zapis - silnik odlaczony STO otwarte"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    entity_category: config
+    turn_on_action:
+      - lambda: |-
+          id(carel_arm_ms) = millis();
+  - platform: gpio
+    id: scanner_out1
+    pin: GPIO7
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out2
+    pin: GPIO6
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out3
+    pin: GPIO5
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out4
+    pin: GPIO4
+    internal: true
+    restore_mode: ALWAYS_OFF
+
+output:
+  - platform: gpio
+    id: scanner_de
+    pin:
+      number: GPIO10
+      inverted: false
+  - platform: gpio
+    id: scanner_led
+    pin:
+      number: GPIO8
+      inverted: true
+
+globals:
+  - id: lsp_target
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: lsp_value
+    type: uint16_t
+    restore_value: false
+    initial_value: '0'
+  - id: lsp_fc
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
+  - id: lsp_queued
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: lsp_queue
+    type: 'std::vector<uint64_t>'
+    restore_value: false
+  - id: carel_boot_ok
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: carel_target
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: carel_target_value
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: carel_arm_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+text_sensor:
+  - platform: template
+    id: lsp_count_exact1
+    name: "LSP-INT Licznik 1 dokladny 32-bit"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_count_exact2
+    name: "LSP-INT Licznik 2 dokladny 32-bit"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_count_exact3
+    name: "LSP-INT Licznik 3 dokladny 32-bit"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_count_exact4
+    name: "LSP-INT Licznik 4 dokladny 32-bit"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_count_exact5
+    name: "LSP-INT Licznik 5 dokladny 32-bit"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_status
+    name: "LSP-INT Status zapisu"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_identity
+    name: "LSP-INT Identyfikacja"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom1
+    name: "LSP-INT DS1 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom2
+    name: "LSP-INT DS2 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom3
+    name: "LSP-INT DS3 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom4
+    name: "LSP-INT DS4 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom5
+    name: "LSP-INT DS5 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom6
+    name: "LSP-INT DS6 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom7
+    name: "LSP-INT DS7 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom8
+    name: "LSP-INT DS8 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom9
+    name: "LSP-INT DS9 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom10
+    name: "LSP-INT DS10 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom11
+    name: "LSP-INT DS11 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom12
+    name: "LSP-INT DS12 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom13
+    name: "LSP-INT DS13 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom14
+    name: "LSP-INT DS14 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom15
+    name: "LSP-INT DS15 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rom16
+    name: "LSP-INT DS16 ROM"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: kamod_rx_pullup_status
+    name: "KAmod GPIO20 pull-up"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: carel_write_status
+    name: "CAREL Status zapisu"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    name: "CAREL Stan falownika"
+    update_interval: 1s
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r104).state)) return {"Brak aktualnych danych"};
+      switch (int(id(carel_r104).state)) {
+        case 0: return {"STOP"};
+        case 1: return {"RUN"};
+        case 2: return {"ALARM"};
+        default: return {"Nieznany stan"};
+      }
+  - platform: template
+    name: "CAREL Alarm opis"
+    update_interval: 1s
+    lambda: |-
+      static const char *names[] = {"Brak alarmu","Nadprad","Przeciazenie silnika","Przepiecie","Podnapiecie","Przegrzanie napedu","Za niska temperatura napedu","Nadprad HW","Przegrzanie silnika","Blad IGBT","Blad CPU","Parametry domyslne","Tetnienia DC","Blad komunikacji","Blad termistora napedu","Blad autotuningu","STO otwarte - naped zablokowany","Blad fazy silnika","Blad wentylatora","Blad predkosci","Blad PFC","Nieuzywany","Podnapiecie PFC","Blad STO 23","Blad STO 24"};
+      if (!id(carel_link).state || !std::isfinite(id(carel_r105).state)) return {"Brak aktualnych danych"};
+      const int a = int(id(carel_r105).state);
+      return {a >= 0 && a <= 24 ? names[a] : "Nieznany kod alarmu"};
+binary_sensor:
+  - platform: template
+    id: lsp_link
+    name: "LSP-INT Komunikacja Modbus"
+    device_class: connectivity
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_di_valid
+    name: "LSP-INT Wejscia cyfrowe aktualne"
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_do_valid
+    name: "LSP-INT Nastawy triakow aktualne"
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_di1
+    name: "LSP-INT DI1 - ostatni stan"
+  - platform: template
+    id: lsp_di2
+    name: "LSP-INT DI2 - ostatni stan"
+  - platform: template
+    id: lsp_di3
+    name: "LSP-INT DI3 - ostatni stan"
+  - platform: template
+    id: lsp_di4
+    name: "LSP-INT DI4 - ostatni stan"
+  - platform: template
+    id: lsp_di5
+    name: "LSP-INT DI5 - ostatni stan"
+  - platform: template
+    id: carel_link
+    name: "CAREL Komunikacja Modbus"
+    device_class: connectivity
+    entity_category: diagnostic
+  - platform: template
+    name: "CAREL STO blokuje naped - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 0)) != 0;
+  - platform: template
+    name: "CAREL Przekaznik aktywny - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 1)) != 0;
+  - platform: template
+    name: "CAREL Termistor silnika przegrzanie - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 2)) != 0;
+  - platform: template
+    name: "CAREL Szyna DC podnapiecie - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 3)) != 0;
+  - platform: template
+    name: "CAREL Wentylator aktywny - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 4)) != 0;
+  - platform: template
+    name: "CAREL Redukcja PWM - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 5)) != 0;
+  - platform: template
+    name: "CAREL Autotuning aktywny - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 7)) != 0;
+  - platform: template
+    name: "CAREL Przeciazenie silnika - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 8)) != 0;
+  - platform: template
+    name: "CAREL Utrata fazy L1 - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 9)) != 0;
+  - platform: template
+    name: "CAREL Alarm aktywny - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
+      return (uint16_t(id(carel_r106).state) & (1u << 11)) != 0;
+  - platform: template
+    name: "CAREL Profil predkosci zakonczony - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r107).state)) return {};
+      return (uint16_t(id(carel_r107).state) & 1u) == 0;
+  - platform: template
+    name: "CAREL Automatyczna redukcja predkosci - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r107).state)) return {};
+      return (uint16_t(id(carel_r107).state) & 2u) != 0;
+  - platform: template
+    name: "CAREL Znacznik restartu napedu - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r107).state)) return {};
+      return (uint16_t(id(carel_r107).state) & 4u) != 0;
+sensor:
+  - platform: template
+    id: lsp_tx
+    name: "LSP-INT Ramki TX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_rx
+    name: "LSP-INT Bajty RX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_good
+    name: "LSP-INT Poprawne odpowiedzi"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_bad
+    name: "LSP-INT Bledy RX i timeouty"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_exc
+    name: "LSP-INT Wyjatki Modbus"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_writes
+    name: "LSP-INT Potwierdzone zapisy"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_age
+    name: "LSP-INT Wiek identyfikacji"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp_raw1
+    name: "LSP-INT DS1 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp1
+    name: "LSP-INT DS1 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw2
+    name: "LSP-INT DS2 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp2
+    name: "LSP-INT DS2 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw3
+    name: "LSP-INT DS3 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp3
+    name: "LSP-INT DS3 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw4
+    name: "LSP-INT DS4 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp4
+    name: "LSP-INT DS4 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw5
+    name: "LSP-INT DS5 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp5
+    name: "LSP-INT DS5 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw6
+    name: "LSP-INT DS6 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp6
+    name: "LSP-INT DS6 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw7
+    name: "LSP-INT DS7 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp7
+    name: "LSP-INT DS7 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw8
+    name: "LSP-INT DS8 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp8
+    name: "LSP-INT DS8 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw9
+    name: "LSP-INT DS9 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp9
+    name: "LSP-INT DS9 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw10
+    name: "LSP-INT DS10 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp10
+    name: "LSP-INT DS10 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw11
+    name: "LSP-INT DS11 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp11
+    name: "LSP-INT DS11 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw12
+    name: "LSP-INT DS12 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp12
+    name: "LSP-INT DS12 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw13
+    name: "LSP-INT DS13 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp13
+    name: "LSP-INT DS13 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw14
+    name: "LSP-INT DS14 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp14
+    name: "LSP-INT DS14 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw15
+    name: "LSP-INT DS15 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp15
+    name: "LSP-INT DS15 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_temp_raw16
+    name: "LSP-INT DS16 temperatura RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_temp16
+    name: "LSP-INT DS16 temperatura szacunkowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "°C"
+  - platform: template
+    id: lsp_ao1
+    name: "LSP-INT AO1 nastawa"
+    update_interval: never
+    accuracy_decimals: 2
+    unit_of_measurement: "V"
+  - platform: template
+    id: lsp_ai1
+    name: "LSP-INT AI1 ADC RAW"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_ai_v1
+    name: "LSP-INT AI1 napiecie szacunkowe"
+    update_interval: never
+    accuracy_decimals: 2
+    unit_of_measurement: "V"
+  - platform: template
+    id: lsp_ao2
+    name: "LSP-INT AO2 nastawa"
+    update_interval: never
+    accuracy_decimals: 2
+    unit_of_measurement: "V"
+  - platform: template
+    id: lsp_ai2
+    name: "LSP-INT AI2 ADC RAW"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_ai_v2
+    name: "LSP-INT AI2 napiecie szacunkowe"
+    update_interval: never
+    accuracy_decimals: 2
+    unit_of_measurement: "V"
+  - platform: template
+    id: lsp_cnt_h1
+    name: "LSP-INT Licznik 1 starsze slowo RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_cnt_l1
+    name: "LSP-INT Licznik 1 mlodsze slowo RAW"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_div1
+    name: "LSP-INT Dzielnik 1 odczyt"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_cnt_h2
+    name: "LSP-INT Licznik 2 starsze slowo RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_cnt_l2
+    name: "LSP-INT Licznik 2 mlodsze slowo RAW"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_div2
+    name: "LSP-INT Dzielnik 2 odczyt"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_cnt_h3
+    name: "LSP-INT Licznik 3 starsze slowo RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_cnt_l3
+    name: "LSP-INT Licznik 3 mlodsze slowo RAW"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_div3
+    name: "LSP-INT Dzielnik 3 odczyt"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_cnt_h4
+    name: "LSP-INT Licznik 4 starsze slowo RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_cnt_l4
+    name: "LSP-INT Licznik 4 mlodsze slowo RAW"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_div4
+    name: "LSP-INT Dzielnik 4 odczyt"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_cnt_h5
+    name: "LSP-INT Licznik 5 starsze slowo RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_cnt_l5
+    name: "LSP-INT Licznik 5 mlodsze slowo RAW"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_div5
+    name: "LSP-INT Dzielnik 5 odczyt"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_pcf_addr1
+    name: "LSP-INT PCF1 adres RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_dir1
+    name: "LSP-INT PCF1 kierunek RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_val1
+    name: "LSP-INT PCF1 wartosc RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_addr2
+    name: "LSP-INT PCF2 adres RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_dir2
+    name: "LSP-INT PCF2 kierunek RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_val2
+    name: "LSP-INT PCF2 wartosc RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_addr3
+    name: "LSP-INT PCF3 adres RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_dir3
+    name: "LSP-INT PCF3 kierunek RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_val3
+    name: "LSP-INT PCF3 wartosc RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_addr4
+    name: "LSP-INT PCF4 adres RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_dir4
+    name: "LSP-INT PCF4 kierunek RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_val4
+    name: "LSP-INT PCF4 wartosc RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_addr5
+    name: "LSP-INT PCF5 adres RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_dir5
+    name: "LSP-INT PCF5 kierunek RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_val5
+    name: "LSP-INT PCF5 wartosc RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_addr6
+    name: "LSP-INT PCF6 adres RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_dir6
+    name: "LSP-INT PCF6 kierunek RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_val6
+    name: "LSP-INT PCF6 wartosc RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_addr7
+    name: "LSP-INT PCF7 adres RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_dir7
+    name: "LSP-INT PCF7 kierunek RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_val7
+    name: "LSP-INT PCF7 wartosc RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_addr8
+    name: "LSP-INT PCF8 adres RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_dir8
+    name: "LSP-INT PCF8 kierunek RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_pcf_val8
+    name: "LSP-INT PCF8 wartosc RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_fw
+    name: "LSP-INT Firmware RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_baud
+    name: "LSP-INT Predkosc RS485"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_slave
+    name: "LSP-INT Adres Slave"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_count1
+    name: "LSP-INT Licznik 1 po dzielniku"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_count2
+    name: "LSP-INT Licznik 2 po dzielniku"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_count3
+    name: "LSP-INT Licznik 3 po dzielniku"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_count4
+    name: "LSP-INT Licznik 4 po dzielniku"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_count5
+    name: "LSP-INT Licznik 5 po dzielniku"
+    update_interval: never
+    accuracy_decimals: 0
+  - platform: template
+    id: lsp_mcu_c
+    name: "LSP-INT Temperatura MCU"
+    update_interval: never
+    accuracy_decimals: 1
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    entity_category: diagnostic
+  - platform: template
+    id: lsp_mcu
+    name: "LSP-INT Temperatura MCU RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_tx
+    name: "CAREL Ramki TX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_rx
+    name: "CAREL Bajty RX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_good
+    name: "CAREL Poprawne ramki RX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_bad
+    name: "CAREL Bledy i timeouty RX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_exc
+    name: "CAREL Wyjatki Modbus"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_writes
+    name: "CAREL Potwierdzone zapisy"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_age
+    name: "CAREL Wiek ostatniej odpowiedzi statusu"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    name: "CAREL Energia laczna"
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      if (!std::isfinite(id(carel_r118).state) || !std::isfinite(id(carel_r119).state)) return NAN;
+      return id(carel_r119).state * 1000.0f + id(carel_r118).state;
+  - platform: template
+    id: carel_r0
+    name: "CAREL Tryb sterowania silnikiem"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r1
+    name: "CAREL Czestotliwosc bazowa"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r2
+    name: "CAREL Napiecie bazowe"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r3
+    name: "CAREL Prad znamionowy silnika"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "A"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r4
+    name: "CAREL Wspolczynnik mocy"
+    update_interval: never
+    accuracy_decimals: 2
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r5
+    name: "CAREL Limit pradu"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r6
+    name: "CAREL Maksymalna czestotliwosc"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r7
+    name: "CAREL Minimalna czestotliwosc"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r8
+    name: "CAREL Zezwolenie na obroty wsteczne"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r9
+    name: "CAREL Redukcja predkosci - prog temperaturowy"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "°C"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r10
+    name: "CAREL Czestotliwosc zabroniona"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r11
+    name: "CAREL Pasmo zabronione"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r12
+    name: "CAREL Profil predkosci F1"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r13
+    name: "CAREL Profil predkosci F2"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r14
+    name: "CAREL Profil predkosci F3"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r15
+    name: "CAREL Przyspieszenie 1"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r16
+    name: "CAREL Przyspieszenie 2"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r17
+    name: "CAREL Przyspieszenie 3"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r18
+    name: "CAREL Przyspieszenie 4"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r19
+    name: "CAREL Opoznienie 1"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r20
+    name: "CAREL Opoznienie 2"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r21
+    name: "CAREL Opoznienie 3"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r22
+    name: "CAREL Tryb profilu predkosci"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r23
+    name: "CAREL Hamowanie"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r24
+    name: "CAREL Kod czestotliwosci przelaczania"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r25
+    name: "CAREL Redukcja czestotliwosci przelaczania"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r26
+    name: "CAREL Konfiguracja przekaznika"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r27
+    name: "CAREL Alarm PTC zezwolenie"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r28
+    name: "CAREL Opoznienie alarmu PTC"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r29
+    name: "CAREL Timeout komunikacji"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r30
+    name: "CAREL Kod baudrate"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r31
+    name: "CAREL Kod parzystosci"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r32
+    name: "CAREL Adres bazowy"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r33
+    name: "CAREL Tryb zatrzymania"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r34
+    name: "CAREL Flying restart"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r35
+    name: "CAREL Podbicie V/f"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r36
+    name: "CAREL Korekta czestotliwosci V/f"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r37
+    name: "CAREL Korekta napiecia V/f"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r45
+    name: "CAREL Prad magnesujacy"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "A"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r46
+    name: "CAREL Rezystancja stojana Rs miedzyfazowa"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "Ω"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r47
+    name: "CAREL Rezystancja wirnika"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "Ω"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r48
+    name: "CAREL Indukcyjnosc Ld Ls"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "mH"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r49
+    name: "CAREL Wspolczynnik rozproszenia RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r50
+    name: "CAREL Indukcyjnosc Lq"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "mH"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r51
+    name: "CAREL Czas magnesowania"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "ms"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r53
+    name: "CAREL Limit pradu regeneracji"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r54
+    name: "CAREL Limit pradu kontroli przepiecia"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r55
+    name: "CAREL Wzmocnienie Kp"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r56
+    name: "CAREL Czas Ti"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "ms"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r57
+    name: "CAREL Prad startowy"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r58
+    name: "CAREL Limit czestotliwosci pradu startowego"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r100
+    name: "CAREL Polecenie RUN STOP odczyt"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r101
+    name: "CAREL Polecenie RESET odczyt"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r102
+    name: "CAREL Zadana czestotliwosc"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r103
+    name: "CAREL Stan polecenia autotuning"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r104
+    name: "CAREL Stan falownika kod"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r105
+    name: "CAREL Kod alarmu"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r106
+    name: "CAREL Rejestr statusu"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r107
+    name: "CAREL Rejestr predkosci"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r108
+    name: "CAREL Czestotliwosc silnika"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r109
+    name: "CAREL Prad silnika"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "A"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r110
+    name: "CAREL Moc silnika"
+    update_interval: never
+    accuracy_decimals: 2
+    unit_of_measurement: "kW"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r111
+    name: "CAREL Napiecie silnika"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r113
+    name: "CAREL Napiecie szyny DC"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r114
+    name: "CAREL Temperatura falownika"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "°C"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r115
+    name: "CAREL Czas pod napieciem"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "h"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r116
+    name: "CAREL Czas pracy napedu"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "h"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r117
+    name: "CAREL Czas pracy od alarmu"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "h"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r118
+    name: "CAREL Licznik energii reszta"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "kWh"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r119
+    name: "CAREL Licznik energii MWh"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "MWh"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r120
+    name: "CAREL Adres sieciowy"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r121
+    name: "CAREL Adres DIP"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r122
+    name: "CAREL Kod bledu Modbus"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r123
+    name: "CAREL Licznik bledow Modbus"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r124
+    name: "CAREL Kod aktualnej czestotliwosci przelaczania"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r125
+    name: "CAREL Czestotliwosc przed rampa"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r126
+    name: "CAREL Czestotliwosc po rampie"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r132
+    name: "CAREL Czestotliwosc wirnika"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r134
+    name: "CAREL Tetnienia szyny DC"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r137
+    name: "CAREL Historia alarm 1"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r138
+    name: "CAREL Historia alarm 2"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r139
+    name: "CAREL Historia alarm 3"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r140
+    name: "CAREL Historia alarm 4"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r141
+    name: "CAREL Wersja bootloadera"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r142
+    name: "CAREL Wersja firmware kod"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r143
+    name: "CAREL Checksum firmware"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r144
+    name: "CAREL Wersja sterowania silnikiem"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r145
+    name: "CAREL Numer seryjny slowo 1"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r146
+    name: "CAREL Numer seryjny slowo 2"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r147
+    name: "CAREL Numer seryjny slowo 3"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r148
+    name: "CAREL Numer seryjny slowo 4"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r149
+    name: "CAREL Identyfikator sprzetu"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+number:
+  - platform: template
+    id: lsp_ao_w1
+    name: "LSP-INT AO1 ustaw napiecie"
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 10
+    step: 0.01
+    unit_of_measurement: "V"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x) || x<0 || x>10) return;
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(80) << 16) | uint16_t(uint16_t(std::lround(x * 100.0f))));
+          id(lsp_status).publish_state("Zapis w kolejce");
+  - platform: template
+    id: lsp_ao_w2
+    name: "LSP-INT AO2 ustaw napiecie"
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 10
+    step: 0.01
+    unit_of_measurement: "V"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x) || x<0 || x>10) return;
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(81) << 16) | uint16_t(uint16_t(std::lround(x * 100.0f))));
+          id(lsp_status).publish_state("Zapis w kolejce");
+  - platform: template
+    id: lsp_div_w1
+    name: "LSP-INT Dzielnik 1 ustaw"
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 1
+    max_value: 10000
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x) || x<1 || x>10000) return;
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(86) << 16) | uint16_t(uint16_t(std::lround(x * 1.0f))));
+          id(lsp_status).publish_state("Zapis w kolejce");
+  - platform: template
+    id: lsp_div_w2
+    name: "LSP-INT Dzielnik 2 ustaw"
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 1
+    max_value: 10000
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x) || x<1 || x>10000) return;
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(89) << 16) | uint16_t(uint16_t(std::lround(x * 1.0f))));
+          id(lsp_status).publish_state("Zapis w kolejce");
+  - platform: template
+    id: lsp_div_w3
+    name: "LSP-INT Dzielnik 3 ustaw"
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 1
+    max_value: 10000
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x) || x<1 || x>10000) return;
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(92) << 16) | uint16_t(uint16_t(std::lround(x * 1.0f))));
+          id(lsp_status).publish_state("Zapis w kolejce");
+  - platform: template
+    id: lsp_div_w4
+    name: "LSP-INT Dzielnik 4 ustaw"
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 1
+    max_value: 10000
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x) || x<1 || x>10000) return;
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(95) << 16) | uint16_t(uint16_t(std::lround(x * 1.0f))));
+          id(lsp_status).publish_state("Zapis w kolejce");
+  - platform: template
+    id: lsp_div_w5
+    name: "LSP-INT Dzielnik 5 ustaw"
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 1
+    max_value: 10000
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x) || x<1 || x>10000) return;
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(98) << 16) | uint16_t(uint16_t(std::lround(x * 1.0f))));
+          id(lsp_status).publish_state("Zapis w kolejce");
+  - platform: template
+    id: carel_w0
+    name: "CAREL Ustaw R0 - Tryb sterowania silnikiem"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 2
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 0;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w1
+    name: "CAREL Ustaw R1 - Czestotliwosc bazowa"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 25
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 1;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w2
+    name: "CAREL Ustaw R2 - Napiecie bazowe"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 25
+    max_value: 500
+    step: 1
+    unit_of_measurement: "V"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 2;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w3
+    name: "CAREL Ustaw R3 - Prad znamionowy silnika"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 5.6
+    max_value: 22.5
+    step: 0.1
+    unit_of_measurement: "A"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 3;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w4
+    name: "CAREL Ustaw R4 - Wspolczynnik mocy"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 1
+    step: 0.01
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.01f));
+          id(carel_target) = 4;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w5
+    name: "CAREL Ustaw R5 - Limit pradu"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 200
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 5;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w6
+    name: "CAREL Ustaw R6 - Maksymalna czestotliwosc"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 6;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w7
+    name: "CAREL Ustaw R7 - Minimalna czestotliwosc"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 7;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w8
+    name: "CAREL Ustaw R8 - Zezwolenie na obroty wsteczne"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 1
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 8;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w9
+    name: "CAREL Ustaw R9 - Redukcja predkosci - prog temperaturowy"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 10
+    step: 1
+    unit_of_measurement: "°C"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 9;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w10
+    name: "CAREL Ustaw R10 - Czestotliwosc zabroniona"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 10;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w11
+    name: "CAREL Ustaw R11 - Pasmo zabronione"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 11;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w12
+    name: "CAREL Ustaw R12 - Profil predkosci F1"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 12;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w13
+    name: "CAREL Ustaw R13 - Profil predkosci F2"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 13;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w14
+    name: "CAREL Ustaw R14 - Profil predkosci F3"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 14;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w15
+    name: "CAREL Ustaw R15 - Przyspieszenie 1"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 50
+    step: 0.1
+    unit_of_measurement: "Hz/s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 15;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w16
+    name: "CAREL Ustaw R16 - Przyspieszenie 2"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 50
+    step: 0.1
+    unit_of_measurement: "Hz/s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 16;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w17
+    name: "CAREL Ustaw R17 - Przyspieszenie 3"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 50
+    step: 0.1
+    unit_of_measurement: "Hz/s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 17;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w18
+    name: "CAREL Ustaw R18 - Przyspieszenie 4"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 50
+    step: 0.1
+    unit_of_measurement: "Hz/s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 18;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w19
+    name: "CAREL Ustaw R19 - Opoznienie 1"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 600
+    step: 1
+    unit_of_measurement: "s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 19;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w20
+    name: "CAREL Ustaw R20 - Opoznienie 2"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 600
+    step: 1
+    unit_of_measurement: "s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 20;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w21
+    name: "CAREL Ustaw R21 - Opoznienie 3"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 600
+    step: 1
+    unit_of_measurement: "s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 21;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w22
+    name: "CAREL Ustaw R22 - Tryb profilu predkosci"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 3
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 22;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w23
+    name: "CAREL Ustaw R23 - Hamowanie"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 50
+    step: 0.1
+    unit_of_measurement: "Hz/s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 23;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w24
+    name: "CAREL Ustaw R24 - Kod czestotliwosci przelaczania"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 2
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 24;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w25
+    name: "CAREL Ustaw R25 - Redukcja czestotliwosci przelaczania"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 1
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 25;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w26
+    name: "CAREL Ustaw R26 - Konfiguracja przekaznika"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 8
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 26;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w27
+    name: "CAREL Ustaw R27 - Alarm PTC zezwolenie"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 1
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 27;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w28
+    name: "CAREL Ustaw R28 - Opoznienie alarmu PTC"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 600
+    step: 1
+    unit_of_measurement: "s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 28;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w29
+    name: "CAREL Ustaw R29 - Timeout komunikacji"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 600
+    step: 1
+    unit_of_measurement: "s"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 29;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w33
+    name: "CAREL Ustaw R33 - Tryb zatrzymania"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 1
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 33;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w34
+    name: "CAREL Ustaw R34 - Flying restart"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 1
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 34;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w35
+    name: "CAREL Ustaw R35 - Podbicie V/f"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 25
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 35;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w36
+    name: "CAREL Ustaw R36 - Korekta czestotliwosci V/f"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 36;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w37
+    name: "CAREL Ustaw R37 - Korekta napiecia V/f"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 37;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w45
+    name: "CAREL Ustaw R45 - Prad magnesujacy"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 22.5
+    step: 0.1
+    unit_of_measurement: "A"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 45;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w46
+    name: "CAREL Ustaw R46 - Rezystancja stojana Rs miedzyfazowa"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 38.5
+    step: 0.001
+    unit_of_measurement: "Ω"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.001f));
+          id(carel_target) = 46;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w47
+    name: "CAREL Ustaw R47 - Rezystancja wirnika"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 38.5
+    step: 0.001
+    unit_of_measurement: "Ω"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.001f));
+          id(carel_target) = 47;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w48
+    name: "CAREL Ustaw R48 - Indukcyjnosc Ld Ls"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 613
+    step: 0.1
+    unit_of_measurement: "mH"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 48;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w49
+    name: "CAREL Ustaw R49 - Wspolczynnik rozproszenia RAW"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 250
+    step: 1
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 49;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w50
+    name: "CAREL Ustaw R50 - Indukcyjnosc Lq"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 613
+    step: 0.1
+    unit_of_measurement: "mH"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 50;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w51
+    name: "CAREL Ustaw R51 - Czas magnesowania"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 30000
+    step: 1
+    unit_of_measurement: "ms"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 51;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w53
+    name: "CAREL Ustaw R53 - Limit pradu regeneracji"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 200
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 53;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w54
+    name: "CAREL Ustaw R54 - Limit pradu kontroli przepiecia"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 200
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 54;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w55
+    name: "CAREL Ustaw R55 - Wzmocnienie Kp"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0.1
+    max_value: 200
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 55;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w56
+    name: "CAREL Ustaw R56 - Czas Ti"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 1
+    max_value: 1000
+    step: 1
+    unit_of_measurement: "ms"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 1.0f));
+          id(carel_target) = 56;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w57
+    name: "CAREL Ustaw R57 - Prad startowy"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 57;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w58
+    name: "CAREL Ustaw R58 - Limit czestotliwosci pradu startowego"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 58;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    id: carel_w102
+    name: "CAREL Ustaw R102 - Zadana czestotliwosc"
+    entity_category: config
+    optimistic: false
+    restore_value: false
+    update_interval: never
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.1
+    unit_of_measurement: "Hz"
+    set_action:
+      - lambda: |-
+          if (!std::isfinite(x)) return;
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = int(std::lround(x / 0.1f));
+          id(carel_target) = 102;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+button:
+  - platform: template
+    name: "LSP-INT Reset wszystkich ROM czujnikow"
+    entity_category: config
+    on_press:
+      - lambda: |-
+          if (!id(carel_boot_ok) || !id(lsp_link).state) {
+            id(lsp_status).publish_state("Odrzucono - brak komunikacji LSP");
+            return;
+          }
+          if (id(lsp_queue).size() >= 16) {
+            id(lsp_status).publish_state("Odrzucono - kolejka pelna");
+            return;
+          }
+          id(lsp_queue).push_back((uint64_t(millis()) << 32) | (uint64_t(45) << 16) | 0xFF00u);
+          id(lsp_status).publish_state("Reset ROM w kolejce");
+  - platform: template
+    name: "CAREL STOP - R100"
+    on_press:
+      - lambda: |-
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = 0;
+          id(carel_target) = 100;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: template
+    name: "CAREL Kasuj alarm - R101"
+    on_press:
+      - lambda: |-
+          if (!id(carel_boot_ok) || !id(carel_link).state || id(carel_target) >= 0 ||
+              !id(carel_arm).state || uint32_t(millis()-id(carel_arm_ms)) >= 60000u) {
+            id(carel_arm).turn_off();
+            id(carel_write_status).publish_state("Odrzucono - brak uzbrojenia, lacza lub zapis zajety");
+            return;
+          }
+          id(carel_arm).turn_off();
+          id(carel_target_value) = 1;
+          id(carel_target) = 101;
+          id(carel_write_status).publish_state("W kolejce - kontrola STO, modelu i stanu napedu");
+  - platform: restart
+    name: "Restart kontrolera"
+interval:
+  - interval: 50ms
+    then:
+      - lambda: |-
+          const uint32_t p = millis() % 2000u;
+          const bool on = id(carel_link).state ? p < 1000u : (p < 150u || (p >= 350u && p < 500u));
+          if (on) id(scanner_led).turn_on(); else id(scanner_led).turn_off();
+          if (id(carel_arm).state && uint32_t(millis()-id(carel_arm_ms)) >= 60000u) id(carel_arm).turn_off();
+  - interval: 20ms
+    then:
+      - lambda: |-
+          if (!id(carel_boot_ok)) return;
+          struct Group { uint8_t slave, function; uint16_t addr, count; uint32_t period; };
+          static const Group groups[] = {{1,3,100,12,1000},{1,3,113,2,2000},{1,3,125,2,2000},{1,3,132,1,2000},{1,3,134,1,2000},{1,3,0,16,30000},{1,3,16,16,30000},{1,3,32,6,30000},{1,3,45,7,30000},{1,3,53,6,30000},{1,3,115,5,30000},{1,3,120,5,5000},{1,3,137,13,30000},{24,3,123,3,3000},{24,1,9,5,1000},{24,1,0,4,1000},{24,3,80,4,1000},{24,3,84,15,3000},{24,3,64,4,5000},{24,3,68,4,5000},{24,3,72,4,5000},{24,3,76,4,5000},{24,3,0,16,60000},{24,3,16,16,60000},{24,3,32,16,60000},{24,3,48,16,60000},{24,3,99,12,30000},{24,3,111,12,30000},{24,3,126,1,30000}};
+          constexpr size_t lsp_identity_group=13;
+          constexpr size_t ng = sizeof(groups)/sizeof(groups[0]);
+          static uint32_t due[ng] = {}, sent = 0, last_end = 0, last_fast = 0, last_diag = 0;
+          static uint32_t tx = 0, rx_count = 0, good = 0, bad = 0, exc = 0, writes = 0;
+          static uint8_t fails[ng] = {}, phase = 0;
+          static bool pending = false, overflow = false, seen_fast = false;
+          static int group = -1;
+          static uint16_t address = 0, quantity = 0;
+          static uint8_t slave=1, fc = 3, req[8], rx[128];
+          static uint32_t ltx=0,lrx=0,lgood=0,lbad=0,lexc=0,lwrites=0,last_lsp=0;
+          static bool lsp_seen=false;
+          static uint16_t lsp_fw_version=0;
+          static uint8_t write_fc=0;
+          static int ltarget=-1;
+          static uint16_t lvalue=0;
+          static size_t n = 0;
+          static int target = -1, value = 0;
+          auto *u = id(scanner_uart);
+          const uint32_t now = millis();
+          const auto crc = [](const uint8_t *p, size_t count) -> uint16_t {
+            uint16_t c = 0xFFFF;
+            for (size_t j=0; j<count; ++j) {
+              c ^= p[j];
+              for (int k=0; k<8; ++k) c=(c&1u)?((c>>1)^0xA001u):(c>>1);
+            }
+            return c;
+          };
+          const auto publish = [&](uint16_t reg, uint16_t raw) {
+            switch(reg) {
+              case 0: id(carel_r0).publish_state(raw * 1.0f); id(carel_w0).publish_state(raw * 1.0f); break;
+              case 1: id(carel_r1).publish_state(raw * 0.1f); id(carel_w1).publish_state(raw * 0.1f); break;
+              case 2: id(carel_r2).publish_state(raw * 1.0f); id(carel_w2).publish_state(raw * 1.0f); break;
+              case 3: id(carel_r3).publish_state(raw * 0.1f); id(carel_w3).publish_state(raw * 0.1f); break;
+              case 4: id(carel_r4).publish_state(raw * 0.01f); id(carel_w4).publish_state(raw * 0.01f); break;
+              case 5: id(carel_r5).publish_state(raw * 0.1f); id(carel_w5).publish_state(raw * 0.1f); break;
+              case 6: id(carel_r6).publish_state(raw * 0.1f); id(carel_w6).publish_state(raw * 0.1f); break;
+              case 7: id(carel_r7).publish_state(raw * 0.1f); id(carel_w7).publish_state(raw * 0.1f); break;
+              case 8: id(carel_r8).publish_state(raw * 1.0f); id(carel_w8).publish_state(raw * 1.0f); break;
+              case 9: id(carel_r9).publish_state(raw * 1.0f); id(carel_w9).publish_state(raw * 1.0f); break;
+              case 10: id(carel_r10).publish_state(raw * 0.1f); id(carel_w10).publish_state(raw * 0.1f); break;
+              case 11: id(carel_r11).publish_state(raw * 0.1f); id(carel_w11).publish_state(raw * 0.1f); break;
+              case 12: id(carel_r12).publish_state(raw * 0.1f); id(carel_w12).publish_state(raw * 0.1f); break;
+              case 13: id(carel_r13).publish_state(raw * 0.1f); id(carel_w13).publish_state(raw * 0.1f); break;
+              case 14: id(carel_r14).publish_state(raw * 0.1f); id(carel_w14).publish_state(raw * 0.1f); break;
+              case 15: id(carel_r15).publish_state(raw * 0.1f); id(carel_w15).publish_state(raw * 0.1f); break;
+              case 16: id(carel_r16).publish_state(raw * 0.1f); id(carel_w16).publish_state(raw * 0.1f); break;
+              case 17: id(carel_r17).publish_state(raw * 0.1f); id(carel_w17).publish_state(raw * 0.1f); break;
+              case 18: id(carel_r18).publish_state(raw * 0.1f); id(carel_w18).publish_state(raw * 0.1f); break;
+              case 19: id(carel_r19).publish_state(raw * 1.0f); id(carel_w19).publish_state(raw * 1.0f); break;
+              case 20: id(carel_r20).publish_state(raw * 1.0f); id(carel_w20).publish_state(raw * 1.0f); break;
+              case 21: id(carel_r21).publish_state(raw * 1.0f); id(carel_w21).publish_state(raw * 1.0f); break;
+              case 22: id(carel_r22).publish_state(raw * 1.0f); id(carel_w22).publish_state(raw * 1.0f); break;
+              case 23: id(carel_r23).publish_state(raw * 0.1f); id(carel_w23).publish_state(raw * 0.1f); break;
+              case 24: id(carel_r24).publish_state(raw * 1.0f); id(carel_w24).publish_state(raw * 1.0f); break;
+              case 25: id(carel_r25).publish_state(raw * 1.0f); id(carel_w25).publish_state(raw * 1.0f); break;
+              case 26: id(carel_r26).publish_state(raw * 1.0f); id(carel_w26).publish_state(raw * 1.0f); break;
+              case 27: id(carel_r27).publish_state(raw * 1.0f); id(carel_w27).publish_state(raw * 1.0f); break;
+              case 28: id(carel_r28).publish_state(raw * 1.0f); id(carel_w28).publish_state(raw * 1.0f); break;
+              case 29: id(carel_r29).publish_state(raw * 1.0f); id(carel_w29).publish_state(raw * 1.0f); break;
+              case 30: id(carel_r30).publish_state(raw * 1.0f); break;
+              case 31: id(carel_r31).publish_state(raw * 1.0f); break;
+              case 32: id(carel_r32).publish_state(raw * 1.0f); break;
+              case 33: id(carel_r33).publish_state(raw * 1.0f); id(carel_w33).publish_state(raw * 1.0f); break;
+              case 34: id(carel_r34).publish_state(raw * 1.0f); id(carel_w34).publish_state(raw * 1.0f); break;
+              case 35: id(carel_r35).publish_state(raw * 0.1f); id(carel_w35).publish_state(raw * 0.1f); break;
+              case 36: id(carel_r36).publish_state(raw * 0.1f); id(carel_w36).publish_state(raw * 0.1f); break;
+              case 37: id(carel_r37).publish_state(raw * 0.1f); id(carel_w37).publish_state(raw * 0.1f); break;
+              case 45: id(carel_r45).publish_state(raw * 0.1f); id(carel_w45).publish_state(raw * 0.1f); break;
+              case 46: id(carel_r46).publish_state(raw * 0.001f); id(carel_w46).publish_state(raw * 0.001f); break;
+              case 47: id(carel_r47).publish_state(raw * 0.001f); id(carel_w47).publish_state(raw * 0.001f); break;
+              case 48: id(carel_r48).publish_state(raw * 0.1f); id(carel_w48).publish_state(raw * 0.1f); break;
+              case 49: id(carel_r49).publish_state(raw * 1.0f); id(carel_w49).publish_state(raw * 1.0f); break;
+              case 50: id(carel_r50).publish_state(raw * 0.1f); id(carel_w50).publish_state(raw * 0.1f); break;
+              case 51: id(carel_r51).publish_state(raw * 1.0f); id(carel_w51).publish_state(raw * 1.0f); break;
+              case 53: id(carel_r53).publish_state(raw * 0.1f); id(carel_w53).publish_state(raw * 0.1f); break;
+              case 54: id(carel_r54).publish_state(raw * 0.1f); id(carel_w54).publish_state(raw * 0.1f); break;
+              case 55: id(carel_r55).publish_state(raw * 0.1f); id(carel_w55).publish_state(raw * 0.1f); break;
+              case 56: id(carel_r56).publish_state(raw * 1.0f); id(carel_w56).publish_state(raw * 1.0f); break;
+              case 57: id(carel_r57).publish_state(raw * 0.1f); id(carel_w57).publish_state(raw * 0.1f); break;
+              case 58: id(carel_r58).publish_state(raw * 0.1f); id(carel_w58).publish_state(raw * 0.1f); break;
+              case 100: id(carel_r100).publish_state(raw * 1.0f); break;
+              case 101: id(carel_r101).publish_state(raw * 1.0f); break;
+              case 102: id(carel_r102).publish_state(raw * 0.1f); id(carel_w102).publish_state(raw * 0.1f); break;
+              case 103: id(carel_r103).publish_state(raw * 1.0f); break;
+              case 104: id(carel_r104).publish_state(raw * 1.0f); break;
+              case 105: id(carel_r105).publish_state(raw * 1.0f); break;
+              case 106: id(carel_r106).publish_state(raw * 1.0f); break;
+              case 107: id(carel_r107).publish_state(raw * 1.0f); break;
+              case 108: id(carel_r108).publish_state(raw * 0.1f); break;
+              case 109: id(carel_r109).publish_state(raw * 0.1f); break;
+              case 110: id(carel_r110).publish_state(raw * 0.01f); break;
+              case 111: id(carel_r111).publish_state(raw * 1.0f); break;
+              case 113: id(carel_r113).publish_state(raw * 1.0f); break;
+              case 114: id(carel_r114).publish_state(int16_t(raw) * 1.0f); break;
+              case 115: id(carel_r115).publish_state(raw * 1.0f); break;
+              case 116: id(carel_r116).publish_state(raw * 1.0f); break;
+              case 117: id(carel_r117).publish_state(raw * 1.0f); break;
+              case 118: id(carel_r118).publish_state(raw * 0.1f); break;
+              case 119: id(carel_r119).publish_state(raw * 1.0f); break;
+              case 120: id(carel_r120).publish_state(raw * 1.0f); break;
+              case 121: id(carel_r121).publish_state(raw * 1.0f); break;
+              case 122: id(carel_r122).publish_state(raw * 1.0f); break;
+              case 123: id(carel_r123).publish_state(raw * 1.0f); break;
+              case 124: id(carel_r124).publish_state(raw * 1.0f); break;
+              case 125: id(carel_r125).publish_state(raw * 0.1f); break;
+              case 126: id(carel_r126).publish_state(raw * 0.1f); break;
+              case 132: id(carel_r132).publish_state(raw * 0.1f); break;
+              case 134: id(carel_r134).publish_state(raw * 1.0f); break;
+              case 137: id(carel_r137).publish_state(raw * 1.0f); break;
+              case 138: id(carel_r138).publish_state(raw * 1.0f); break;
+              case 139: id(carel_r139).publish_state(raw * 1.0f); break;
+              case 140: id(carel_r140).publish_state(raw * 1.0f); break;
+              case 141: id(carel_r141).publish_state(raw * 1.0f); break;
+              case 142: id(carel_r142).publish_state(raw * 1.0f); break;
+              case 143: id(carel_r143).publish_state(raw * 1.0f); break;
+              case 144: id(carel_r144).publish_state(raw * 1.0f); break;
+              case 145: id(carel_r145).publish_state(raw * 1.0f); break;
+              case 146: id(carel_r146).publish_state(raw * 1.0f); break;
+              case 147: id(carel_r147).publish_state(raw * 1.0f); break;
+              case 148: id(carel_r148).publish_state(raw * 1.0f); break;
+              case 149: id(carel_r149).publish_state(raw * 1.0f); break;
+            }
+          };
+          const auto invalidate = [&](uint16_t reg) {
+            switch(reg) {
+              case 0: id(carel_r0).publish_state(NAN); id(carel_w0).publish_state(NAN); break;
+              case 1: id(carel_r1).publish_state(NAN); id(carel_w1).publish_state(NAN); break;
+              case 2: id(carel_r2).publish_state(NAN); id(carel_w2).publish_state(NAN); break;
+              case 3: id(carel_r3).publish_state(NAN); id(carel_w3).publish_state(NAN); break;
+              case 4: id(carel_r4).publish_state(NAN); id(carel_w4).publish_state(NAN); break;
+              case 5: id(carel_r5).publish_state(NAN); id(carel_w5).publish_state(NAN); break;
+              case 6: id(carel_r6).publish_state(NAN); id(carel_w6).publish_state(NAN); break;
+              case 7: id(carel_r7).publish_state(NAN); id(carel_w7).publish_state(NAN); break;
+              case 8: id(carel_r8).publish_state(NAN); id(carel_w8).publish_state(NAN); break;
+              case 9: id(carel_r9).publish_state(NAN); id(carel_w9).publish_state(NAN); break;
+              case 10: id(carel_r10).publish_state(NAN); id(carel_w10).publish_state(NAN); break;
+              case 11: id(carel_r11).publish_state(NAN); id(carel_w11).publish_state(NAN); break;
+              case 12: id(carel_r12).publish_state(NAN); id(carel_w12).publish_state(NAN); break;
+              case 13: id(carel_r13).publish_state(NAN); id(carel_w13).publish_state(NAN); break;
+              case 14: id(carel_r14).publish_state(NAN); id(carel_w14).publish_state(NAN); break;
+              case 15: id(carel_r15).publish_state(NAN); id(carel_w15).publish_state(NAN); break;
+              case 16: id(carel_r16).publish_state(NAN); id(carel_w16).publish_state(NAN); break;
+              case 17: id(carel_r17).publish_state(NAN); id(carel_w17).publish_state(NAN); break;
+              case 18: id(carel_r18).publish_state(NAN); id(carel_w18).publish_state(NAN); break;
+              case 19: id(carel_r19).publish_state(NAN); id(carel_w19).publish_state(NAN); break;
+              case 20: id(carel_r20).publish_state(NAN); id(carel_w20).publish_state(NAN); break;
+              case 21: id(carel_r21).publish_state(NAN); id(carel_w21).publish_state(NAN); break;
+              case 22: id(carel_r22).publish_state(NAN); id(carel_w22).publish_state(NAN); break;
+              case 23: id(carel_r23).publish_state(NAN); id(carel_w23).publish_state(NAN); break;
+              case 24: id(carel_r24).publish_state(NAN); id(carel_w24).publish_state(NAN); break;
+              case 25: id(carel_r25).publish_state(NAN); id(carel_w25).publish_state(NAN); break;
+              case 26: id(carel_r26).publish_state(NAN); id(carel_w26).publish_state(NAN); break;
+              case 27: id(carel_r27).publish_state(NAN); id(carel_w27).publish_state(NAN); break;
+              case 28: id(carel_r28).publish_state(NAN); id(carel_w28).publish_state(NAN); break;
+              case 29: id(carel_r29).publish_state(NAN); id(carel_w29).publish_state(NAN); break;
+              case 30: id(carel_r30).publish_state(NAN); break;
+              case 31: id(carel_r31).publish_state(NAN); break;
+              case 32: id(carel_r32).publish_state(NAN); break;
+              case 33: id(carel_r33).publish_state(NAN); id(carel_w33).publish_state(NAN); break;
+              case 34: id(carel_r34).publish_state(NAN); id(carel_w34).publish_state(NAN); break;
+              case 35: id(carel_r35).publish_state(NAN); id(carel_w35).publish_state(NAN); break;
+              case 36: id(carel_r36).publish_state(NAN); id(carel_w36).publish_state(NAN); break;
+              case 37: id(carel_r37).publish_state(NAN); id(carel_w37).publish_state(NAN); break;
+              case 45: id(carel_r45).publish_state(NAN); id(carel_w45).publish_state(NAN); break;
+              case 46: id(carel_r46).publish_state(NAN); id(carel_w46).publish_state(NAN); break;
+              case 47: id(carel_r47).publish_state(NAN); id(carel_w47).publish_state(NAN); break;
+              case 48: id(carel_r48).publish_state(NAN); id(carel_w48).publish_state(NAN); break;
+              case 49: id(carel_r49).publish_state(NAN); id(carel_w49).publish_state(NAN); break;
+              case 50: id(carel_r50).publish_state(NAN); id(carel_w50).publish_state(NAN); break;
+              case 51: id(carel_r51).publish_state(NAN); id(carel_w51).publish_state(NAN); break;
+              case 53: id(carel_r53).publish_state(NAN); id(carel_w53).publish_state(NAN); break;
+              case 54: id(carel_r54).publish_state(NAN); id(carel_w54).publish_state(NAN); break;
+              case 55: id(carel_r55).publish_state(NAN); id(carel_w55).publish_state(NAN); break;
+              case 56: id(carel_r56).publish_state(NAN); id(carel_w56).publish_state(NAN); break;
+              case 57: id(carel_r57).publish_state(NAN); id(carel_w57).publish_state(NAN); break;
+              case 58: id(carel_r58).publish_state(NAN); id(carel_w58).publish_state(NAN); break;
+              case 100: id(carel_r100).publish_state(NAN); break;
+              case 101: id(carel_r101).publish_state(NAN); break;
+              case 102: id(carel_r102).publish_state(NAN); id(carel_w102).publish_state(NAN); break;
+              case 103: id(carel_r103).publish_state(NAN); break;
+              case 104: id(carel_r104).publish_state(NAN); break;
+              case 105: id(carel_r105).publish_state(NAN); break;
+              case 106: id(carel_r106).publish_state(NAN); break;
+              case 107: id(carel_r107).publish_state(NAN); break;
+              case 108: id(carel_r108).publish_state(NAN); break;
+              case 109: id(carel_r109).publish_state(NAN); break;
+              case 110: id(carel_r110).publish_state(NAN); break;
+              case 111: id(carel_r111).publish_state(NAN); break;
+              case 113: id(carel_r113).publish_state(NAN); break;
+              case 114: id(carel_r114).publish_state(NAN); break;
+              case 115: id(carel_r115).publish_state(NAN); break;
+              case 116: id(carel_r116).publish_state(NAN); break;
+              case 117: id(carel_r117).publish_state(NAN); break;
+              case 118: id(carel_r118).publish_state(NAN); break;
+              case 119: id(carel_r119).publish_state(NAN); break;
+              case 120: id(carel_r120).publish_state(NAN); break;
+              case 121: id(carel_r121).publish_state(NAN); break;
+              case 122: id(carel_r122).publish_state(NAN); break;
+              case 123: id(carel_r123).publish_state(NAN); break;
+              case 124: id(carel_r124).publish_state(NAN); break;
+              case 125: id(carel_r125).publish_state(NAN); break;
+              case 126: id(carel_r126).publish_state(NAN); break;
+              case 132: id(carel_r132).publish_state(NAN); break;
+              case 134: id(carel_r134).publish_state(NAN); break;
+              case 137: id(carel_r137).publish_state(NAN); break;
+              case 138: id(carel_r138).publish_state(NAN); break;
+              case 139: id(carel_r139).publish_state(NAN); break;
+              case 140: id(carel_r140).publish_state(NAN); break;
+              case 141: id(carel_r141).publish_state(NAN); break;
+              case 142: id(carel_r142).publish_state(NAN); break;
+              case 143: id(carel_r143).publish_state(NAN); break;
+              case 144: id(carel_r144).publish_state(NAN); break;
+              case 145: id(carel_r145).publish_state(NAN); break;
+              case 146: id(carel_r146).publish_state(NAN); break;
+              case 147: id(carel_r147).publish_state(NAN); break;
+              case 148: id(carel_r148).publish_state(NAN); break;
+              case 149: id(carel_r149).publish_state(NAN); break;
+            }
+          };
+          const auto word = [&](size_t i)->uint16_t { return uint16_t((uint16_t(rx[3+2*i])<<8)|rx[4+2*i]); };
+          const auto lsp_publish = [&](uint16_t reg,uint16_t raw) {
+            switch(reg) {
+              case 64: id(lsp_temp_raw1).publish_state(raw); id(lsp_temp1).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 65: id(lsp_temp_raw2).publish_state(raw); id(lsp_temp2).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 66: id(lsp_temp_raw3).publish_state(raw); id(lsp_temp3).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 67: id(lsp_temp_raw4).publish_state(raw); id(lsp_temp4).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 68: id(lsp_temp_raw5).publish_state(raw); id(lsp_temp5).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 69: id(lsp_temp_raw6).publish_state(raw); id(lsp_temp6).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 70: id(lsp_temp_raw7).publish_state(raw); id(lsp_temp7).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 71: id(lsp_temp_raw8).publish_state(raw); id(lsp_temp8).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 72: id(lsp_temp_raw9).publish_state(raw); id(lsp_temp9).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 73: id(lsp_temp_raw10).publish_state(raw); id(lsp_temp10).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 74: id(lsp_temp_raw11).publish_state(raw); id(lsp_temp11).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 75: id(lsp_temp_raw12).publish_state(raw); id(lsp_temp12).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 76: id(lsp_temp_raw13).publish_state(raw); id(lsp_temp13).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 77: id(lsp_temp_raw14).publish_state(raw); id(lsp_temp14).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 78: id(lsp_temp_raw15).publish_state(raw); id(lsp_temp15).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 79: id(lsp_temp_raw16).publish_state(raw); id(lsp_temp16).publish_state((lsp_fw_version==3123?raw==0x8000u:raw==0xFFFFu)?NAN:float(int16_t(raw))/8.0f); break;
+              case 80: id(lsp_ao1).publish_state(raw<=1000?raw/100.0f:NAN); id(lsp_ao_w1).publish_state(raw<=1000?raw/100.0f:NAN); break;
+              case 82: id(lsp_ai1).publish_state(raw); id(lsp_ai_v1).publish_state(raw<=1023?raw*10.0f/1023.0f:NAN); break;
+              case 81: id(lsp_ao2).publish_state(raw<=1000?raw/100.0f:NAN); id(lsp_ao_w2).publish_state(raw<=1000?raw/100.0f:NAN); break;
+              case 83: id(lsp_ai2).publish_state(raw); id(lsp_ai_v2).publish_state(raw<=1023?raw*10.0f/1023.0f:NAN); break;
+              case 84: id(lsp_cnt_h1).publish_state(raw); break;
+              case 85: id(lsp_cnt_l1).publish_state(raw); break;
+              case 86: id(lsp_div1).publish_state(raw); id(lsp_div_w1).publish_state(raw>=1&&raw<=10000?float(raw):NAN); break;
+              case 87: id(lsp_cnt_h2).publish_state(raw); break;
+              case 88: id(lsp_cnt_l2).publish_state(raw); break;
+              case 89: id(lsp_div2).publish_state(raw); id(lsp_div_w2).publish_state(raw>=1&&raw<=10000?float(raw):NAN); break;
+              case 90: id(lsp_cnt_h3).publish_state(raw); break;
+              case 91: id(lsp_cnt_l3).publish_state(raw); break;
+              case 92: id(lsp_div3).publish_state(raw); id(lsp_div_w3).publish_state(raw>=1&&raw<=10000?float(raw):NAN); break;
+              case 93: id(lsp_cnt_h4).publish_state(raw); break;
+              case 94: id(lsp_cnt_l4).publish_state(raw); break;
+              case 95: id(lsp_div4).publish_state(raw); id(lsp_div_w4).publish_state(raw>=1&&raw<=10000?float(raw):NAN); break;
+              case 96: id(lsp_cnt_h5).publish_state(raw); break;
+              case 97: id(lsp_cnt_l5).publish_state(raw); break;
+              case 98: id(lsp_div5).publish_state(raw); id(lsp_div_w5).publish_state(raw>=1&&raw<=10000?float(raw):NAN); break;
+              case 99: id(lsp_pcf_addr1).publish_state(raw); break;
+              case 107: id(lsp_pcf_dir1).publish_state(raw); break;
+              case 115: id(lsp_pcf_val1).publish_state(raw); break;
+              case 100: id(lsp_pcf_addr2).publish_state(raw); break;
+              case 108: id(lsp_pcf_dir2).publish_state(raw); break;
+              case 116: id(lsp_pcf_val2).publish_state(raw); break;
+              case 101: id(lsp_pcf_addr3).publish_state(raw); break;
+              case 109: id(lsp_pcf_dir3).publish_state(raw); break;
+              case 117: id(lsp_pcf_val3).publish_state(raw); break;
+              case 102: id(lsp_pcf_addr4).publish_state(raw); break;
+              case 110: id(lsp_pcf_dir4).publish_state(raw); break;
+              case 118: id(lsp_pcf_val4).publish_state(raw); break;
+              case 103: id(lsp_pcf_addr5).publish_state(raw); break;
+              case 111: id(lsp_pcf_dir5).publish_state(raw); break;
+              case 119: id(lsp_pcf_val5).publish_state(raw); break;
+              case 104: id(lsp_pcf_addr6).publish_state(raw); break;
+              case 112: id(lsp_pcf_dir6).publish_state(raw); break;
+              case 120: id(lsp_pcf_val6).publish_state(raw); break;
+              case 105: id(lsp_pcf_addr7).publish_state(raw); break;
+              case 113: id(lsp_pcf_dir7).publish_state(raw); break;
+              case 121: id(lsp_pcf_val7).publish_state(raw); break;
+              case 106: id(lsp_pcf_addr8).publish_state(raw); break;
+              case 114: id(lsp_pcf_dir8).publish_state(raw); break;
+              case 122: id(lsp_pcf_val8).publish_state(raw); break;
+              case 123: id(lsp_fw).publish_state(raw); break;
+              case 124: id(lsp_baud).publish_state(raw); break;
+              case 125: id(lsp_slave).publish_state(raw); break;
+              case 126: id(lsp_mcu).publish_state(raw); id(lsp_mcu_c).publish_state(float(int16_t(raw))/10.0f); break;
+            }
+          };
+          const auto lsp_coil = [&](uint16_t reg,bool b) {
+            switch(reg) {
+              case 0: id(lsp_do1).publish_state(b); break;
+              case 1: id(lsp_do2).publish_state(b); break;
+              case 2: id(lsp_do3).publish_state(b); break;
+              case 3: id(lsp_do4).publish_state(b); break;
+              case 9: id(lsp_di1).publish_state(b); break;
+              case 10: id(lsp_di2).publish_state(b); break;
+              case 11: id(lsp_di3).publish_state(b); break;
+              case 12: id(lsp_di4).publish_state(b); break;
+              case 13: id(lsp_di5).publish_state(b); break;
+            }
+          };
+          const auto lsp_rom = [&](uint16_t slot,const std::string &rom) {
+            switch(slot) {
+                case 0: id(lsp_rom1).publish_state(rom); break;
+                case 1: id(lsp_rom2).publish_state(rom); break;
+                case 2: id(lsp_rom3).publish_state(rom); break;
+                case 3: id(lsp_rom4).publish_state(rom); break;
+                case 4: id(lsp_rom5).publish_state(rom); break;
+                case 5: id(lsp_rom6).publish_state(rom); break;
+                case 6: id(lsp_rom7).publish_state(rom); break;
+                case 7: id(lsp_rom8).publish_state(rom); break;
+                case 8: id(lsp_rom9).publish_state(rom); break;
+                case 9: id(lsp_rom10).publish_state(rom); break;
+                case 10: id(lsp_rom11).publish_state(rom); break;
+                case 11: id(lsp_rom12).publish_state(rom); break;
+                case 12: id(lsp_rom13).publish_state(rom); break;
+                case 13: id(lsp_rom14).publish_state(rom); break;
+                case 14: id(lsp_rom15).publish_state(rom); break;
+                case 15: id(lsp_rom16).publish_state(rom); break;
+            }
+          };
+          const auto lsp_invalid = [&](const Group &g) {
+            if(g.function==1) {
+              if(g.addr==0) id(lsp_do_valid).publish_state(false);
+              if(g.addr==9) id(lsp_di_valid).publish_state(false);
+              return;
+            }
+            if(g.addr==84 && g.count==15) {
+              id(lsp_count1).publish_state(NAN); id(lsp_count_exact1).publish_state("Niedostepny");
+              id(lsp_count2).publish_state(NAN); id(lsp_count_exact2).publish_state("Niedostepny");
+              id(lsp_count3).publish_state(NAN); id(lsp_count_exact3).publish_state("Niedostepny");
+              id(lsp_count4).publish_state(NAN); id(lsp_count_exact4).publish_state("Niedostepny");
+              id(lsp_count5).publish_state(NAN); id(lsp_count_exact5).publish_state("Niedostepny");
+            }
+            if(g.addr<64) {
+              for(uint16_t j=0;j<g.count;j+=4) lsp_rom((g.addr+j)/4,"Nieaktualny");
+              return;
+            }
+            for(uint16_t j=0;j<g.count;++j) {
+              switch(g.addr+j) {
+              case 64: id(lsp_temp_raw1).publish_state(NAN); id(lsp_temp1).publish_state(NAN); break;
+              case 65: id(lsp_temp_raw2).publish_state(NAN); id(lsp_temp2).publish_state(NAN); break;
+              case 66: id(lsp_temp_raw3).publish_state(NAN); id(lsp_temp3).publish_state(NAN); break;
+              case 67: id(lsp_temp_raw4).publish_state(NAN); id(lsp_temp4).publish_state(NAN); break;
+              case 68: id(lsp_temp_raw5).publish_state(NAN); id(lsp_temp5).publish_state(NAN); break;
+              case 69: id(lsp_temp_raw6).publish_state(NAN); id(lsp_temp6).publish_state(NAN); break;
+              case 70: id(lsp_temp_raw7).publish_state(NAN); id(lsp_temp7).publish_state(NAN); break;
+              case 71: id(lsp_temp_raw8).publish_state(NAN); id(lsp_temp8).publish_state(NAN); break;
+              case 72: id(lsp_temp_raw9).publish_state(NAN); id(lsp_temp9).publish_state(NAN); break;
+              case 73: id(lsp_temp_raw10).publish_state(NAN); id(lsp_temp10).publish_state(NAN); break;
+              case 74: id(lsp_temp_raw11).publish_state(NAN); id(lsp_temp11).publish_state(NAN); break;
+              case 75: id(lsp_temp_raw12).publish_state(NAN); id(lsp_temp12).publish_state(NAN); break;
+              case 76: id(lsp_temp_raw13).publish_state(NAN); id(lsp_temp13).publish_state(NAN); break;
+              case 77: id(lsp_temp_raw14).publish_state(NAN); id(lsp_temp14).publish_state(NAN); break;
+              case 78: id(lsp_temp_raw15).publish_state(NAN); id(lsp_temp15).publish_state(NAN); break;
+              case 79: id(lsp_temp_raw16).publish_state(NAN); id(lsp_temp16).publish_state(NAN); break;
+              case 80: id(lsp_ao1).publish_state(NAN); id(lsp_ao_w1).publish_state(NAN); break;
+              case 82: id(lsp_ai1).publish_state(NAN); id(lsp_ai_v1).publish_state(NAN); break;
+              case 81: id(lsp_ao2).publish_state(NAN); id(lsp_ao_w2).publish_state(NAN); break;
+              case 83: id(lsp_ai2).publish_state(NAN); id(lsp_ai_v2).publish_state(NAN); break;
+              case 84: id(lsp_cnt_h1).publish_state(NAN); break;
+              case 85: id(lsp_cnt_l1).publish_state(NAN); break;
+              case 86: id(lsp_div1).publish_state(NAN); id(lsp_div_w1).publish_state(NAN); break;
+              case 87: id(lsp_cnt_h2).publish_state(NAN); break;
+              case 88: id(lsp_cnt_l2).publish_state(NAN); break;
+              case 89: id(lsp_div2).publish_state(NAN); id(lsp_div_w2).publish_state(NAN); break;
+              case 90: id(lsp_cnt_h3).publish_state(NAN); break;
+              case 91: id(lsp_cnt_l3).publish_state(NAN); break;
+              case 92: id(lsp_div3).publish_state(NAN); id(lsp_div_w3).publish_state(NAN); break;
+              case 93: id(lsp_cnt_h4).publish_state(NAN); break;
+              case 94: id(lsp_cnt_l4).publish_state(NAN); break;
+              case 95: id(lsp_div4).publish_state(NAN); id(lsp_div_w4).publish_state(NAN); break;
+              case 96: id(lsp_cnt_h5).publish_state(NAN); break;
+              case 97: id(lsp_cnt_l5).publish_state(NAN); break;
+              case 98: id(lsp_div5).publish_state(NAN); id(lsp_div_w5).publish_state(NAN); break;
+              case 99: id(lsp_pcf_addr1).publish_state(NAN); break;
+              case 107: id(lsp_pcf_dir1).publish_state(NAN); break;
+              case 115: id(lsp_pcf_val1).publish_state(NAN); break;
+              case 100: id(lsp_pcf_addr2).publish_state(NAN); break;
+              case 108: id(lsp_pcf_dir2).publish_state(NAN); break;
+              case 116: id(lsp_pcf_val2).publish_state(NAN); break;
+              case 101: id(lsp_pcf_addr3).publish_state(NAN); break;
+              case 109: id(lsp_pcf_dir3).publish_state(NAN); break;
+              case 117: id(lsp_pcf_val3).publish_state(NAN); break;
+              case 102: id(lsp_pcf_addr4).publish_state(NAN); break;
+              case 110: id(lsp_pcf_dir4).publish_state(NAN); break;
+              case 118: id(lsp_pcf_val4).publish_state(NAN); break;
+              case 103: id(lsp_pcf_addr5).publish_state(NAN); break;
+              case 111: id(lsp_pcf_dir5).publish_state(NAN); break;
+              case 119: id(lsp_pcf_val5).publish_state(NAN); break;
+              case 104: id(lsp_pcf_addr6).publish_state(NAN); break;
+              case 112: id(lsp_pcf_dir6).publish_state(NAN); break;
+              case 120: id(lsp_pcf_val6).publish_state(NAN); break;
+              case 105: id(lsp_pcf_addr7).publish_state(NAN); break;
+              case 113: id(lsp_pcf_dir7).publish_state(NAN); break;
+              case 121: id(lsp_pcf_val7).publish_state(NAN); break;
+              case 106: id(lsp_pcf_addr8).publish_state(NAN); break;
+              case 114: id(lsp_pcf_dir8).publish_state(NAN); break;
+              case 122: id(lsp_pcf_val8).publish_state(NAN); break;
+              case 123: id(lsp_fw).publish_state(NAN); break;
+              case 124: id(lsp_baud).publish_state(NAN); break;
+              case 125: id(lsp_slave).publish_state(NAN); break;
+              case 126: id(lsp_mcu).publish_state(NAN); id(lsp_mcu_c).publish_state(NAN); break;
+              }
+            }
+          };
+          const auto lose_lsp = [&]() {
+            lsp_seen=false; lsp_fw_version=0; id(lsp_link).publish_state(false); id(lsp_queue).clear();
+            for(size_t j=lsp_identity_group;j<ng;++j) lsp_invalid(groups[j]);
+          };
+          const auto fail_lsp = [&](const char *why) {
+            std::string msg=(phase==11 || phase==12 || phase>=14) ? "UWAGA - zapis mozliwy; sprawdz odczyt: " : "Zapis zablokowany: ";
+            msg+=why; id(lsp_status).publish_state(msg); ESP_LOGW("lsp_int","%s",msg.c_str());
+            if(phase==11 || phase==12 || phase>=14) {
+              if(ltarget==45) for(size_t j=lsp_identity_group;j<ng;++j) if(groups[j].function==3 && groups[j].addr<80) due[j]=millis();
+              if(write_fc==5 && ltarget<4) id(lsp_do_valid).publish_state(false);
+              for(size_t j=lsp_identity_group;j<ng;++j)
+                if(groups[j].function==(write_fc==5?1:3)&&ltarget>=groups[j].addr&&ltarget<groups[j].addr+groups[j].count)
+                  due[j]=millis();
+            }
+            phase=0; ltarget=-1; id(lsp_target)=-1;
+          };
+          const auto allowed = [](int reg,int v)->bool {
+            switch(reg) {
+              case 0: return v >= 0 && v <= 2;
+              case 1: return v >= 250 && v <= 5000;
+              case 2: return v >= 25 && v <= 500;
+              case 3: return v >= 56 && v <= 225;
+              case 4: return v >= 0 && v <= 100;
+              case 5: return v >= 0 && v <= 2000;
+              case 6: return v >= 0 && v <= 5000;
+              case 7: return v >= 0 && v <= 5000;
+              case 8: return v >= 0 && v <= 1;
+              case 9: return v >= 0 && v <= 10;
+              case 10: return v >= 0 && v <= 5000;
+              case 11: return v >= 0 && v <= 5000;
+              case 12: return v >= 0 && v <= 5000;
+              case 13: return v >= 0 && v <= 5000;
+              case 14: return v >= 0 && v <= 5000;
+              case 15: return v >= 0 && v <= 500;
+              case 16: return v >= 0 && v <= 500;
+              case 17: return v >= 0 && v <= 500;
+              case 18: return v >= 0 && v <= 500;
+              case 19: return v >= 0 && v <= 600;
+              case 20: return v >= 0 && v <= 600;
+              case 21: return v >= 0 && v <= 600;
+              case 22: return v >= 0 && v <= 3;
+              case 23: return v >= 0 && v <= 500;
+              case 24: return v >= 0 && v <= 2;
+              case 25: return v >= 0 && v <= 1;
+              case 26: return v >= 0 && v <= 8;
+              case 27: return v >= 0 && v <= 1;
+              case 28: return v >= 0 && v <= 600;
+              case 29: return v >= 0 && v <= 600;
+              case 33: return v >= 0 && v <= 1;
+              case 34: return v >= 0 && v <= 1;
+              case 35: return v >= 0 && v <= 250;
+              case 36: return v >= 0 && v <= 1000;
+              case 37: return v >= 0 && v <= 1000;
+              case 45: return v >= 0 && v <= 225;
+              case 46: return v >= 0 && v <= 38500;
+              case 47: return v >= 0 && v <= 38500;
+              case 48: return v >= 0 && v <= 6130;
+              case 49: return v >= 0 && v <= 250;
+              case 50: return v >= 0 && v <= 6130;
+              case 51: return v >= 0 && v <= 30000;
+              case 53: return v >= 0 && v <= 2000;
+              case 54: return v >= 0 && v <= 2000;
+              case 55: return v >= 1 && v <= 2000;
+              case 56: return v >= 1 && v <= 1000;
+              case 57: return v >= 0 && v <= 1000;
+              case 58: return v >= 0 && v <= 1000;
+              case 102: return v >= 0 && v <= 5000;
+              case 100: return v==0;
+              case 101: return v==1;
+              default: return false;
+            }
+          };
+          const auto fail_write = [&](const char *why) {
+            std::string msg = phase>=5 ? "UWAGA - zapis mozliwy; sprawdz odczyt: " : "Zapis zablokowany: ";
+            msg += why;
+            id(carel_write_status).publish_state(msg);
+            ESP_LOGW("carel_live", "%s",msg.c_str());
+            phase=0; target=-1; id(carel_target)=-1;
+          };
+          const auto end_poll = [&](bool ok) {
+            if(group<0) return;
+            if(ok) fails[group]=0;
+            else {
+              if(fails[group]<3) ++fails[group];
+              if(groups[group].slave==24 && groups[group].function==1) lsp_invalid(groups[group]);
+              if(fails[group]>=3) {
+                if(groups[group].slave==24) lsp_invalid(groups[group]);
+                else for(uint16_t j=0;j<groups[group].count;++j) invalidate(groups[group].addr+j);
+              }
+            }
+            due[group]=millis()+groups[group].period;
+            group=-1;
+          };
+          if (seen_fast && uint32_t(now-last_fast)>=3500u) {
+            seen_fast=false;
+            id(carel_link).publish_state(false);
+            id(carel_arm).turn_off();
+            // Clear stale measurements and read-back values on loss of status communication.
+            for(size_t j=0;j<lsp_identity_group;++j) {
+              for(uint16_t k=0;k<groups[j].count;++k) invalidate(groups[j].addr+k);
+              due[j]=now;
+            }
+          }
+          if(lsp_seen && uint32_t(now-last_lsp)>=10000u) {
+            lose_lsp(); id(lsp_identity).publish_state("Brak aktualnej identyfikacji");
+            due[lsp_identity_group]=now;
+          }
+          if (uint32_t(now-last_diag)>=1000u) {
+            last_diag=now;
+            id(carel_tx).publish_state(tx); id(carel_rx).publish_state(rx_count);
+            id(carel_good).publish_state(good); id(carel_bad).publish_state(bad);
+            id(carel_exc).publish_state(exc); id(carel_writes).publish_state(writes);
+            id(carel_age).publish_state(seen_fast ? float(uint32_t(now-last_fast)/1000u) : NAN);
+            id(lsp_tx).publish_state(ltx); id(lsp_rx).publish_state(lrx); id(lsp_good).publish_state(lgood);
+            id(lsp_bad).publish_state(lbad); id(lsp_exc).publish_state(lexc); id(lsp_writes).publish_state(lwrites);
+            id(lsp_age).publish_state(lsp_seen?float(uint32_t(now-last_lsp)/1000u):NAN);
+          }
+          if (!pending) {
+            if(uint32_t(now-last_end)<50u) return;
+            if (!phase && id(carel_target)>=0) {
+              target=id(carel_target); value=id(carel_target_value);
+              if(!seen_fast || !allowed(target,value)) { fail_write("brak swiezego statusu lub zakres"); return; }
+              phase=1;
+            }
+            if(!phase && id(lsp_target)<0 && !id(lsp_queue).empty()) {
+              const uint64_t item=id(lsp_queue).front();
+              id(lsp_queue).erase(id(lsp_queue).begin());
+              id(lsp_target)=int((item>>16)&0xFFu);
+              id(lsp_value)=uint16_t(item);
+              id(lsp_fc)=(id(lsp_target)<4 || id(lsp_target)==45)?5:6;
+              id(lsp_queued)=uint32_t(item>>32);
+            }
+            if(!phase && id(lsp_target)>=0) {
+              ltarget=id(lsp_target); lvalue=id(lsp_value); write_fc=id(lsp_fc);
+              bool valid=(write_fc==5 && ((ltarget>=0 && ltarget<=3 && (lvalue==0||lvalue==0xFF00)) || (ltarget==45 && lvalue==0xFF00))) ||
+                (write_fc==6 && (((ltarget==80||ltarget==81)&&lvalue<=1000) ||
+                 ((ltarget==86||ltarget==89||ltarget==92||ltarget==95||ltarget==98)&&lvalue>=1&&lvalue<=10000)));
+              if(!lsp_seen || !valid || uint32_t(now-id(lsp_queued))>=15000u) { fail_lsp("brak identyfikacji, zly zakres lub wygasla kolejka"); return; }
+              phase=10;
+            }
+            if((phase==11 || phase==13) && (!lsp_seen || uint32_t(now-id(lsp_queued))>=15000u)) { fail_lsp("wygasla identyfikacja lub kolejka"); return; }
+            slave=1; fc=3; group=-1; uint16_t data=1;
+            if(phase) {
+              switch(phase) {
+                case 1: address=149; data=1; break;
+                case 2: address=0; data=8; break;
+                case 3: address=30; data=3; break;
+                case 4: address=100; data=9; break;
+                case 5: address=uint16_t(target); fc=6; data=uint16_t(value); break;
+                case 6: address=uint16_t(target); data=1; break;
+                case 7: address=101; fc=6; data=0; break;
+                case 8: address=101; data=1; break;
+                case 10: slave=24; address=123; data=3; break;
+                case 11: slave=24; address=uint16_t(ltarget); fc=write_fc; data=lvalue; break;
+                case 12: slave=24; address=uint16_t(ltarget); fc=write_fc==5?1:3; data=1; break;
+                 case 13: slave=24; address=uint16_t(ltarget); fc=write_fc==5?1:3; data=1; break;
+                 case 14: case 15: case 16: case 17: slave=24; fc=3; address=uint16_t((phase-14)*16); data=16; break;
+                default: if(phase>=10) fail_lsp("nieznany etap"); else fail_write("nieznany etap"); return;
+              }
+            } else {
+              int32_t late=-1;
+              // Fast CAREL status and LSP identity cannot be starved by slow or offline groups.
+              if(int32_t(now-due[0])>=0) group=0;
+              else if(int32_t(now-due[lsp_identity_group])>=0) group=int(lsp_identity_group);
+              else for(size_t j=1;j<ng;++j) {
+                if(groups[j].slave==24 && !lsp_seen) continue;
+                const int32_t d=int32_t(now-due[j]);
+                if(d>=0 && d>late) { late=d; group=int(j); }
+              }
+              if(group<0) return;
+              slave=groups[group].slave; fc=groups[group].function;
+              address=groups[group].addr; data=groups[group].count;
+            }
+            quantity=(fc==3||fc==1)?data:0;
+            req[0]=slave; req[1]=fc; req[2]=address>>8; req[3]=address&255;
+            req[4]=data>>8; req[5]=data&255;
+            const uint16_t c=crc(req,6); req[6]=c&255; req[7]=c>>8;
+            uint8_t b;
+            while(u->available() && u->read_byte(&b)) {}
+            n=0; overflow=false;
+            ESP_LOGD("averon_bus","TX slave=%u FC%02X reg=%u data=%u phase=%u",unsigned(slave),unsigned(fc),unsigned(address),unsigned(data),unsigned(phase));
+            id(scanner_de).turn_on(); delayMicroseconds(30);
+            u->write_array(req,8);
+            const auto result=u->flush();
+            id(scanner_de).turn_off(); if(slave==24) ++ltx; else ++tx;
+            if(result!=uart::UARTFlushResult::UART_FLUSH_RESULT_SUCCESS) {
+              if(slave==24) ++lbad; else ++bad; last_end=millis();
+              if(phase>=10) fail_lsp("UART flush"); else if(phase) fail_write("UART flush"); else end_poll(false);
+              return;
+            }
+            sent=millis(); pending=true; return;
+          }
+          uint8_t b;
+          while(u->available() && u->read_byte(&b)) {
+            if(slave==24) ++lrx; else ++rx_count;
+            if(n<sizeof(rx)) rx[n++]=b; else overflow=true;
+          }
+          const size_t expected=(fc==5||fc==6)?8:(fc==1?5+(quantity+7)/8:5+2*quantity);
+          const bool exception=n==5 && rx[0]==slave && rx[1]==(fc|0x80) &&
+            crc(rx,3)==uint16_t(rx[3]|(uint16_t(rx[4])<<8));
+          bool ok=!overflow && n==expected && rx[0]==slave && rx[1]==fc &&
+            crc(rx,expected-2)==uint16_t(rx[expected-2]|(uint16_t(rx[expected-1])<<8));
+          if(ok && fc==3) ok=rx[2]==2*quantity;
+          if(ok && fc==1) ok=rx[2]==(quantity+7)/8;
+          if(ok && (fc==5||fc==6)) for(size_t j=0;j<8;++j) if(rx[j]!=req[j]) ok=false;
+          if(!ok && !exception && uint32_t(now-sent)<(slave==24?(phase==11 && ltarget==45?1500u:350u):200u)) return;
+          pending=false; last_end=millis();
+          if(!ok) {
+            if(slave==24) {if(exception) ++lexc; else ++lbad;}
+            else {if(exception) ++exc; else ++bad;}
+            ESP_LOGW("averon_bus","RX failure slave=%u reg=%u fc=%u bytes=%u exception=%u",unsigned(slave),unsigned(address),unsigned(fc),unsigned(n),exception?unsigned(rx[2]):0u);
+            if(phase>=10) fail_lsp(exception?"wyjatek Modbus":"brak prawidlowej odpowiedzi");
+            else if(phase) fail_write(exception?"wyjatek Modbus":"brak prawidlowej odpowiedzi");
+            else end_poll(false);
+            return;
+          }
+          if(slave==24) {
+            ++lgood;
+            if(fc==3 && address==123 && quantity>=3) {
+              if((word(0)!=3122 && word(0)!=3123) || word(1)!=19200 || word(2)!=24) {
+                lose_lsp(); id(lsp_identity).publish_state("Niezgodny identyfikator/baud/adres");
+                if(phase>=10) fail_lsp("niezgodna identyfikacja"); else end_poll(false);
+                return;
+              }
+              last_lsp=millis(); lsp_seen=true; id(lsp_link).publish_state(true);
+              lsp_fw_version=word(0);
+              id(lsp_identity).publish_state(lsp_fw_version==3123?"ID 24 / 19200 / FW 3123":"ID 24 / 19200 / FW 3122 (legacy)");
+            }
+            if(fc==3 && address<64 && quantity%4==0) {
+              for(uint16_t j=0;j<quantity;j+=4) {
+                char rom[17];
+                snprintf(rom,sizeof(rom),"%04X%04X%04X%04X",unsigned(word(j)),unsigned(word(j+1)),unsigned(word(j+2)),unsigned(word(j+3)));
+                lsp_rom((address+j)/4,std::string(rom)=="FFFFFFFFFFFFFFFF"?"Brak":rom);
+              }
+            } else if(fc==3) {
+              for(uint16_t j=0;j<quantity;++j) lsp_publish(address+j,word(j));
+              if(address==84 && quantity==15) {
+                {
+                  const uint32_t v=(uint32_t(word(0))<<16)|uint32_t(word(1));
+                  id(lsp_count1).publish_state(lsp_fw_version==3123?float(v):NAN);
+                  char label[16]; snprintf(label,sizeof(label),"%lu",(unsigned long)v);
+                  id(lsp_count_exact1).publish_state(lsp_fw_version==3123?label:"Wymagany FW 3123");
+                }
+                {
+                  const uint32_t v=(uint32_t(word(3))<<16)|uint32_t(word(4));
+                  id(lsp_count2).publish_state(lsp_fw_version==3123?float(v):NAN);
+                  char label[16]; snprintf(label,sizeof(label),"%lu",(unsigned long)v);
+                  id(lsp_count_exact2).publish_state(lsp_fw_version==3123?label:"Wymagany FW 3123");
+                }
+                {
+                  const uint32_t v=(uint32_t(word(6))<<16)|uint32_t(word(7));
+                  id(lsp_count3).publish_state(lsp_fw_version==3123?float(v):NAN);
+                  char label[16]; snprintf(label,sizeof(label),"%lu",(unsigned long)v);
+                  id(lsp_count_exact3).publish_state(lsp_fw_version==3123?label:"Wymagany FW 3123");
+                }
+                {
+                  const uint32_t v=(uint32_t(word(9))<<16)|uint32_t(word(10));
+                  id(lsp_count4).publish_state(lsp_fw_version==3123?float(v):NAN);
+                  char label[16]; snprintf(label,sizeof(label),"%lu",(unsigned long)v);
+                  id(lsp_count_exact4).publish_state(lsp_fw_version==3123?label:"Wymagany FW 3123");
+                }
+                {
+                  const uint32_t v=(uint32_t(word(12))<<16)|uint32_t(word(13));
+                  id(lsp_count5).publish_state(lsp_fw_version==3123?float(v):NAN);
+                  char label[16]; snprintf(label,sizeof(label),"%lu",(unsigned long)v);
+                  id(lsp_count_exact5).publish_state(lsp_fw_version==3123?label:"Wymagany FW 3123");
+                }
+              }
+            } else if(fc==1) {
+              for(uint16_t j=0;j<quantity;++j) lsp_coil(address+j,(rx[3+j/8]&(1u<<(j%8)))!=0);
+              if(address==0&&quantity==4) id(lsp_do_valid).publish_state(true);
+              if(address==9&&quantity==5) id(lsp_di_valid).publish_state(true);
+            }
+            if(!phase) { end_poll(true); return; }
+            if(phase==10) { phase=ltarget==45?11:13; return; }
+            if(phase==13) {
+              const bool same=write_fc==5?((rx[3]&1u)!=0)==(lvalue==0xFF00):word(0)==lvalue;
+              if(same) {
+                id(lsp_status).publish_state("Bez zmiany - zapis pominiety");
+                phase=0; ltarget=-1; id(lsp_target)=-1; return;
+              }
+              phase=11; return;
+            }
+            if(phase==11) { phase=ltarget==45?14:12; return; }
+            if(phase>=14 && phase<=17) {
+              for(uint16_t j=0;j<quantity;++j) if(word(j)!=0xFFFFu) { fail_lsp("ROM nie zostal wyczyszczony"); return; }
+              if(phase<17) { ++phase; return; }
+              ++lwrites;
+              id(lsp_status).publish_state("ROM wyczyszczone - uruchom ponownie LSP-INT");
+              for(size_t j=lsp_identity_group;j<ng;++j) if(groups[j].function==3 && groups[j].addr<80) due[j]=millis();
+              phase=0; ltarget=-1; id(lsp_target)=-1; return;
+            }
+            if(phase==12) {
+              bool match=write_fc==5?((rx[3]&1u)!=0)==(lvalue==0xFF00):word(0)==lvalue;
+              if(!match) {fail_lsp("odczyt zwrotny niezgodny"); return;}
+              ++lwrites;
+              char msg[100]; snprintf(msg,sizeof(msg),"Potwierdzono FC%02u + odczyt: adres %d = %u",unsigned(write_fc),ltarget,unsigned(lvalue));
+              id(lsp_status).publish_state(msg);
+              for(size_t j=lsp_identity_group;j<ng;++j) if(groups[j].function==(write_fc==5?1:3)&&ltarget>=groups[j].addr&&ltarget<groups[j].addr+groups[j].count) due[j]=millis();
+              phase=0; ltarget=-1; id(lsp_target)=-1; return;
+            }
+            fail_lsp("nieznany etap"); return;
+          }
+          ++good;
+          if(fc==3) for(uint16_t j=0;j<quantity;++j) publish(address+j,word(j));
+          if(address==100 && fc==3 && quantity>=9) {
+            last_fast=millis(); seen_fast=true;
+            if(!id(carel_link).state) id(carel_link).publish_state(true);
+          }
+          if(!phase) { end_poll(true); return; }
+          if(phase==1 && word(0)!=4022) { fail_write("niezgodny identyfikator sprzetu"); return; }
+          if(phase==2) {
+            const uint16_t mode=word(0), rated=word(3), maxf=word(6), minf=word(7);
+            if(mode>2 || (target==6 && value<minf) || (target==7 && value>maxf) ||
+               (target==102 && (value<minf || value>maxf)) || (target==45 && value>rated) ||
+               (target==8 && value!=0) || (target==29 && value==0) ||
+               (target==4 && ((mode==0 && value!=100) || (value!=0 && value<50) || (mode==2 && value<50))) ||
+               ((target==45||target==47||target==49) && mode!=1) ||
+               ((target==35||target==36||target==37) && mode!=2) ||
+               (target==34 && mode==0) || (target==50 && mode!=0) ||
+               ((target==46||target==48||target==5||target==53||target==54||target==55||target==56||target==57||target==58) && mode==2)) {
+              fail_write("ograniczenie trybu silnika, limitow lub zabezpieczen"); return;
+            }
+          }
+          if(phase==3 && (word(0)!=1 || word(1)!=0 || word(2)!=1)) {
+            fail_write("oczekujace lub inne parametry komunikacji"); return;
+          }
+          if(phase==4) {
+            const uint16_t command=word(0), reset=word(1), tune=word(3), state=word(4), status=word(6), freq=word(8);
+            if((target!=100 && (command&1u)) || tune!=0 || state==1 || !(status&1u) || (status&0x80u) || freq!=0 || (target==101 && reset!=0)) {
+              fail_write("wymagany STOP, otwarte STO i brak autotuningu"); return;
+            }
+          }
+          if(phase==5 && target==101) { phase=7; return; }
+          if(phase==7) { phase=8; return; }
+          if(phase==6 || phase==8) {
+            if(word(0)!=uint16_t(phase==8?0:value)) { fail_write("odczyt zwrotny niezgodny"); return; }
+            ++writes;
+            char msg[100];
+            snprintf(msg,sizeof(msg),"Potwierdzono FC06 i FC03: R%d = %u",target,unsigned(word(0)));
+            id(carel_write_status).publish_state(msg);
+            ESP_LOGI("carel_live","%s",msg);
+            for(size_t j=0;j<ng;++j) if(target>=groups[j].addr && target<groups[j].addr+groups[j].count) due[j]=millis();
+            phase=0; target=-1; id(carel_target)=-1; return;
+          }
+          ++phase;
