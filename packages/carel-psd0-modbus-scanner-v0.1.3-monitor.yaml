@@ -1,0 +1,388 @@
+# AVERON CAREL PSD0 passive-monitor scan v0.1.3.
+# Replace all other hardware/CAREL packages. One master only: KAmod.
+# USB adapter must be receive-only; use isolated adapter and safe signal wiring.
+# Compressor disconnected, STO inactive, no Modbus writes or broadcast.
+# Fixed serial profile per run, so an external HEX monitor can decode every frame.
+# Scan continues regardless of local UART RX or CRC. No automatic start on boot.
+esphome:
+  project:
+    name: averon.heatpump
+    version: "scanner-0.1.3-monitor"
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          id(scanner_de).turn_off();
+          id(scanner_result).publish_state("Gotowy - ustaw monitor USB i uruchom skan");
+          id(scanner_progress).publish_state(0);
+          id(scanner_tx_frames).publish_state(0);
+          id(scanner_rx_bytes).publish_state(0);
+          id(scanner_valid_frames).publish_state(0);
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  baud_rate: 0
+
+api:
+  reboot_timeout: 0s
+wifi:
+  reboot_timeout: 0s
+
+uart:
+  id: scanner_uart
+  tx_pin: GPIO21
+  rx_pin: GPIO20
+  # GPIO10 is controlled explicitly by scanner_de, not UART RTS.
+  baud_rate: 19200
+  data_bits: 8
+  parity: NONE
+  stop_bits: 2
+
+switch:
+  - platform: gpio
+    id: scanner_out1
+    pin: GPIO7
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out2
+    pin: GPIO6
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out3
+    pin: GPIO5
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out4
+    pin: GPIO4
+    internal: true
+    restore_mode: ALWAYS_OFF
+
+output:
+  - platform: gpio
+    id: scanner_de
+    pin:
+      number: GPIO10
+      inverted: false
+  - platform: gpio
+    id: scanner_led
+    pin:
+      number: GPIO8
+      inverted: true
+
+globals:
+  - id: scan_running
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: scan_repeat
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: scan_generation
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: scan_profile
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: scan_first
+    type: int
+    restore_value: false
+    initial_value: '1'
+  - id: scan_last
+    type: int
+    restore_value: false
+    initial_value: '247'
+
+select:
+  - platform: template
+    id: scan_profile_select
+    name: "CAREL Skaner profil"
+    optimistic: true
+    restore_value: false
+    initial_option: "19200 8N2"
+    options:
+      - "19200 8N2"
+      - "9600 8N2"
+      - "19200 8E1"
+      - "9600 8E1"
+      - "19200 8O1"
+      - "9600 8O1"
+
+number:
+  - platform: template
+    id: scan_first_number
+    name: "CAREL Skaner adres od"
+    min_value: 1
+    max_value: 247
+    step: 1
+    optimistic: true
+    initial_value: 1
+    restore_value: false
+    mode: box
+  - platform: template
+    id: scan_last_number
+    name: "CAREL Skaner adres do"
+    min_value: 1
+    max_value: 247
+    step: 1
+    optimistic: true
+    initial_value: 247
+    restore_value: false
+    mode: box
+
+text_sensor:
+  - platform: template
+    id: scanner_result
+    name: "CAREL Skaner wynik"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: scanner_settings
+    name: "CAREL Skaner transmisja"
+    update_interval: never
+    entity_category: diagnostic
+  - platform: template
+    id: scanner_local_last
+    name: "CAREL Skaner ostatni poprawny RX"
+    update_interval: never
+    entity_category: diagnostic
+
+sensor:
+  - platform: template
+    id: scanner_progress
+    name: "CAREL Skaner postep"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: scanner_test_address
+    name: "CAREL Skaner testowany adres"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: scanner_tx_frames
+    name: "CAREL Skaner ramki TX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: scanner_rx_bytes
+    name: "CAREL Skaner bajty RX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: scanner_valid_frames
+    name: "CAREL Skaner poprawne ramki RX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: scanner_hw
+    name: "CAREL Skaner identyfikator"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
+binary_sensor:
+  - platform: template
+    name: "CAREL Skaner aktywny"
+    lambda: return id(scan_running);
+
+button:
+  - platform: template
+    name: "CAREL Rozpocznij skanowanie"
+    on_press:
+      - lambda: |-
+          const std::string p = id(scan_profile_select).current_option();
+          const char *profiles[] = {"19200 8N2", "9600 8N2", "19200 8E1", "9600 8E1", "19200 8O1", "9600 8O1"};
+          int profile = 0;
+          for (int i = 0; i < 6; ++i) if (p == profiles[i]) profile = i;
+          int first = int(id(scan_first_number).state);
+          int last = int(id(scan_last_number).state);
+          if (first < 1 || last > 247 || first > last) {
+            id(scanner_result).publish_state("Nieprawidlowy zakres adresow");
+            return;
+          }
+          id(scanner_de).turn_off();
+          id(scan_profile) = profile;
+          id(scan_first) = first;
+          id(scan_last) = last;
+          id(scan_repeat) = false;
+          id(scan_generation)++;
+          id(scan_running) = true;
+          id(scanner_settings).publish_state(p);
+          id(scanner_result).publish_state("Skanowanie - monitor USB RX only");
+  - platform: template
+    name: "CAREL Powtarzaj pierwszy adres"
+    on_press:
+      - lambda: |-
+          const std::string p = id(scan_profile_select).current_option();
+          const char *profiles[] = {"19200 8N2", "9600 8N2", "19200 8E1", "9600 8E1", "19200 8O1", "9600 8O1"};
+          int profile = 0;
+          for (int i = 0; i < 6; ++i) if (p == profiles[i]) profile = i;
+          int first = int(id(scan_first_number).state);
+          int last = first;
+          if (first < 1 || last > 247 || first > last) {
+            id(scanner_result).publish_state("Nieprawidlowy zakres adresow");
+            return;
+          }
+          id(scanner_de).turn_off();
+          id(scan_profile) = profile;
+          id(scan_first) = first;
+          id(scan_last) = last;
+          id(scan_repeat) = true;
+          id(scan_generation)++;
+          id(scan_running) = true;
+          id(scanner_settings).publish_state(p);
+          id(scanner_result).publish_state("Skanowanie - monitor USB RX only");
+  - platform: template
+    name: "CAREL Zatrzymaj skanowanie"
+    on_press:
+      - lambda: |-
+          id(scan_running) = false;
+          id(scan_generation)++;
+          id(scanner_de).turn_off();
+          id(scanner_result).publish_state("Zatrzymano");
+
+interval:
+  - interval: 50ms
+    then:
+      - lambda: |-
+          const uint32_t phase = millis() % 2000u;
+          const bool on = id(scan_running) ? (phase < 1000u) :
+              (phase < 150u || (phase >= 350u && phase < 500u));
+          if (on) id(scanner_led).turn_on(); else id(scanner_led).turn_off();
+  - interval: 20ms
+    then:
+      - lambda: |-
+          static uint32_t generation = 0, sent = 0, ready = 0;
+          static uint32_t tx_count = 0, rx_count = 0, good_count = 0;
+          static int addr = 1;
+          static bool pending = false;
+          static bool overflow = false;
+          static uint8_t rx[128];
+          static size_t n = 0;
+          auto *u = id(scanner_uart);
+          const auto crc = [](const uint8_t *p, size_t count) -> uint16_t {
+            uint16_t c = 0xFFFF;
+            for (size_t j = 0; j < count; ++j) {
+              c ^= p[j];
+              for (int k = 0; k < 8; ++k)
+                c = (c & 1u) ? ((c >> 1) ^ 0xA001u) : (c >> 1);
+            }
+            return c;
+          };
+          const auto hex = [](const char *label, int a, const uint8_t *p, size_t count) {
+            char line[385] = {};
+            size_t pos = 0;
+            for (size_t i = 0; i < count && i < 128; ++i)
+              pos += snprintf(line + pos, sizeof(line) - pos, "%02X ", unsigned(p[i]));
+            ESP_LOGI("carel_monitor", "%s addr=%d len=%u: %s", label, a, unsigned(count), line);
+          };
+          if (generation != id(scan_generation)) {
+            generation = id(scan_generation);
+            pending = false; n = 0; overflow = false;
+            id(scanner_de).turn_off();
+            if (!id(scan_running)) return;
+            addr = id(scan_first);
+            tx_count = rx_count = good_count = 0;
+            id(scanner_progress).publish_state(0);
+            id(scanner_tx_frames).publish_state(0);
+            id(scanner_rx_bytes).publish_state(0);
+            id(scanner_valid_frames).publish_state(0);
+            id(scanner_hw).publish_state(NAN);
+            id(scanner_local_last).publish_state("Brak poprawnego RX lokalnego");
+            const int p = id(scan_profile);
+            u->flush();
+            u->set_baud_rate((p % 2 == 0) ? 19200 : 9600);
+            u->set_stop_bits(p < 2 ? 2 : 1);
+            u->set_parity(p < 2 ? uart::UART_CONFIG_PARITY_NONE :
+                p < 4 ? uart::UART_CONFIG_PARITY_EVEN : uart::UART_CONFIG_PARITY_ODD);
+            u->load_settings(false);
+            ready = millis();
+            ESP_LOGI("carel_monitor", "START profile=%d range=%d..%d repeat=%d", p, addr, id(scan_last), int(id(scan_repeat)));
+            return;
+          }
+          if (!id(scan_running)) return;
+          if (!pending) {
+            if (uint32_t(millis() - ready) < 100u) return;
+            uint8_t b;
+            while (u->available() && u->read_byte(&b)) {}
+            n = 0; overflow = false;
+            uint8_t req[8] = {uint8_t(addr), 3, 0, 149, 0, 1, 0, 0};
+            const uint16_t c = crc(req, 6);
+            req[6] = c & 0xFF; req[7] = c >> 8;
+            id(scanner_test_address).publish_state(addr);
+            hex("TX", addr, req, 8);
+            id(scanner_de).turn_on();
+            delayMicroseconds(30);
+            u->write_array(req, 8);
+            const auto result = u->flush();
+            id(scanner_de).turn_off();
+            sent = millis();
+            pending = true;
+            id(scanner_tx_frames).publish_state(++tx_count);
+            if (result != uart::UARTFlushResult::UART_FLUSH_RESULT_SUCCESS)
+              ESP_LOGW("carel_monitor", "TX flush not confirmed");
+            return;
+          }
+          uint8_t b;
+          while (u->available() && u->read_byte(&b)) {
+            ++rx_count;
+            if (n < sizeof(rx)) rx[n++] = b;
+            else overflow = true;
+          }
+          if (uint32_t(millis() - sent) < 350u) return;
+          if (n) hex("LOCAL RX", addr, rx, n);
+          else ESP_LOGI("carel_monitor", "LOCAL RX addr=%d none", addr);
+          if (overflow) ESP_LOGW("carel_monitor", "RX overflow");
+          id(scanner_rx_bytes).publish_state(rx_count);
+          bool valid = false;
+          if (!overflow) {
+            for (size_t i = 0; i + 5 <= n; ++i) {
+              const uint8_t *p = rx + i;
+              if (p[0] != addr) continue;
+              const size_t len = p[1] == 3 && p[2] == 2 ? 7 : p[1] == 0x83 ? 5 : 0;
+              if (!len || i + len > n) continue;
+              const uint16_t c = crc(p, len - 2);
+              if (p[len-2] != (c & 0xFF) || p[len-1] != (c >> 8)) continue;
+              valid = true;
+              char info[100];
+              if (len == 7) {
+                const unsigned hw = (unsigned(p[3]) << 8) | p[4];
+                id(scanner_hw).publish_state(hw);
+                snprintf(info, sizeof(info), "Adres %d HW=%u", addr, hw);
+              } else {
+                id(scanner_hw).publish_state(NAN);
+                snprintf(info, sizeof(info), "Adres %d wyjatek FC83=%u", addr, unsigned(p[2]));
+              }
+              id(scanner_local_last).publish_state(info);
+              ESP_LOGI("carel_monitor", "VALID LOCAL RX: %s", info);
+              break;
+            }
+          }
+          if (valid) id(scanner_valid_frames).publish_state(++good_count);
+          pending = false;
+          ready = millis();
+          if (!id(scan_repeat)) {
+            id(scanner_progress).publish_state(100.0f * (addr - id(scan_first) + 1) / (id(scan_last) - id(scan_first) + 1));
+            if (addr >= id(scan_last)) {
+              id(scan_running) = false;
+              id(scanner_result).publish_state("Koniec - sprawdz zapis USB niezaleznie od lokalnego RX");
+              ESP_LOGI("carel_monitor", "DONE TX=%lu LOCAL_VALID=%lu", (unsigned long)tx_count, (unsigned long)good_count);
+              return;
+            }
+            ++addr;
+          }
