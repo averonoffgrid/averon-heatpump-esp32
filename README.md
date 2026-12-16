@@ -49,6 +49,10 @@ Source reference: [Kamami reference firmware, pro_rsbus.cpp](https://github.com/
 
 Use only one standalone package, or the indicated base/module pair. Preserve local name, API key, OTA and Wi-Fi settings. No credentials in this repository. For comparison of two inverters use the read-only v0.3.2 package, compressor disconnected and STO inhibited. For a successful single-register FC03 snapshot expect 92 TX, 92 valid responses, 644 RX bytes and zero exceptions. The existing register descriptions/scales and PM parameter limits have not been independently revalidated in this change; do not write motor parameters until the manufacturer profile and safe commissioning conditions are confirmed.
 
+## Continuous controller v0.4.0
+
+Use standalone [carel-psd0-live-v0.4.0.yaml](packages/carel-psd0-live-v0.4.0.yaml) in the local ESPHome packages list instead of the earlier scanner/snapshot/PM package. Automatic periodic FC03, 92 register sensors, 49 non-optimistic parameter numbers, STOP and alarm reset buttons. See the [complete register map and restrictions](docs/carel-psd0-modbus-map-v0.4.0.md). Guarded bench-only writes, no automatic writes at boot and no RUN or autotuning. Source checked, compile and bench validation pending.
+
 ## Safety
 
 Bench commissioning only. Disconnect the inverter and all output loads. Software output initialization is not a hardware safety interlock. Independent pressure, temperature and electrical protection and appropriate STO wiring are required before operating a compressor. Verify RS485 electrical isolation and communication settings.
