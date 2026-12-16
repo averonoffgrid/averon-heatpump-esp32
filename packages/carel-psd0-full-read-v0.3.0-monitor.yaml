@@ -1,0 +1,1075 @@
+# AVERON CAREL PSD0 full read-only snapshot, rev. 0.3.0.
+# Source: CAREL +0300050EN rev 2.3, tables 7.a, 7.b, 7.c.
+# Replace all other hardware/CAREL packages with this standalone package.
+# Bench only: compressor disconnected and STO inhibited. No writes or reset.
+# Fixed 19200 8N2, slave 1. One request per documented non-reserved address.
+# Raw UART, no modbus_controller offline suppression. External USB RX-only.
+esphome:
+  project:
+    name: averon.heatpump
+    version: "carel-full-0.3.0-monitor"
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          id(scanner_de).turn_off();
+          id(dump_status).publish_state("Gotowy - uruchom monitor USB, potem FC03");
+          id(dump_tx).publish_state(0);
+          id(dump_rx).publish_state(0);
+          id(dump_valid).publish_state(0);
+          id(dump_exceptions).publish_state(0);
+          id(dump_progress).publish_state(0);
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  baud_rate: 0
+
+api:
+  reboot_timeout: 0s
+wifi:
+  reboot_timeout: 0s
+
+uart:
+  id: scanner_uart
+  tx_pin: GPIO21
+  rx_pin: GPIO20
+  # GPIO10 is controlled explicitly by scanner_de, not UART RTS.
+  baud_rate: 19200
+  data_bits: 8
+  parity: NONE
+  stop_bits: 2
+
+switch:
+  - platform: gpio
+    id: scanner_out1
+    pin: GPIO7
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out2
+    pin: GPIO6
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out3
+    pin: GPIO5
+    internal: true
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: scanner_out4
+    pin: GPIO4
+    internal: true
+    restore_mode: ALWAYS_OFF
+
+output:
+  - platform: gpio
+    id: scanner_de
+    pin:
+      number: GPIO10
+      inverted: false
+  - platform: gpio
+    id: scanner_led
+    pin:
+      number: GPIO8
+      inverted: true
+
+globals:
+  - id: dump_active
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: dump_fc
+    type: int
+    restore_value: false
+    initial_value: '3'
+  - id: dump_generation
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+text_sensor:
+  - platform: template
+    id: dump_status
+    name: "CAREL Pelny odczyt status"
+    update_interval: never
+    entity_category: diagnostic
+
+binary_sensor:
+  - platform: template
+    name: "CAREL Pelny odczyt aktywny"
+    lambda: return id(dump_active);
+
+sensor:
+  - platform: template
+    id: dump_tx
+    name: "CAREL Pelny odczyt Ramki TX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: dump_rx
+    name: "CAREL Pelny odczyt Bajty RX"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: dump_valid
+    name: "CAREL Pelny odczyt Poprawne odpowiedzi"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: dump_exceptions
+    name: "CAREL Pelny odczyt Wyjatki Modbus"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: dump_progress
+    name: "CAREL Pelny odczyt Postep"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: dump_address
+    name: "CAREL Pelny odczyt Testowany rejestr"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r0
+    name: "CAREL Tryb sterowania silnikiem"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r1
+    name: "CAREL Czestotliwosc bazowa"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r2
+    name: "CAREL Napiecie bazowe"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r3
+    name: "CAREL Prad znamionowy silnika"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "A"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r4
+    name: "CAREL Wspolczynnik mocy"
+    update_interval: never
+    accuracy_decimals: 2
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r5
+    name: "CAREL Limit pradu"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r6
+    name: "CAREL Maksymalna czestotliwosc"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r7
+    name: "CAREL Minimalna czestotliwosc"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r8
+    name: "CAREL Zezwolenie na obroty wsteczne"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r9
+    name: "CAREL Tryb redukcji predkosci"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r10
+    name: "CAREL Czestotliwosc zabroniona"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r11
+    name: "CAREL Pasmo zabronione"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r12
+    name: "CAREL Profil predkosci F1"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r13
+    name: "CAREL Profil predkosci F2"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r14
+    name: "CAREL Profil predkosci F3"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r15
+    name: "CAREL Przyspieszenie 1"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r16
+    name: "CAREL Przyspieszenie 2"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r17
+    name: "CAREL Przyspieszenie 3"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r18
+    name: "CAREL Przyspieszenie 4"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r19
+    name: "CAREL Opoznienie 1"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r20
+    name: "CAREL Opoznienie 2"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r21
+    name: "CAREL Opoznienie 3"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r22
+    name: "CAREL Tryb profilu predkosci"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r23
+    name: "CAREL Hamowanie"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz/s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r24
+    name: "CAREL Kod czestotliwosci przelaczania"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r25
+    name: "CAREL Redukcja czestotliwosci przelaczania"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r26
+    name: "CAREL Konfiguracja przekaznika"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r27
+    name: "CAREL Alarm PTC zezwolenie"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r28
+    name: "CAREL Opoznienie alarmu PTC"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r29
+    name: "CAREL Timeout komunikacji"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "s"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r30
+    name: "CAREL Kod baudrate"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r31
+    name: "CAREL Kod parzystosci"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r32
+    name: "CAREL Adres bazowy"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r33
+    name: "CAREL Tryb zatrzymania"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r34
+    name: "CAREL Flying restart"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r35
+    name: "CAREL Podbicie V/f"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r36
+    name: "CAREL Korekta czestotliwosci V/f"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r37
+    name: "CAREL Korekta napiecia V/f"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r45
+    name: "CAREL Prad magnesujacy"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "A"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r46
+    name: "CAREL Rezystancja stojana"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "Ω"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r47
+    name: "CAREL Rezystancja wirnika"
+    update_interval: never
+    accuracy_decimals: 3
+    unit_of_measurement: "Ω"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r48
+    name: "CAREL Indukcyjnosc Ld Ls"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "mH"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r49
+    name: "CAREL Wspolczynnik rozproszenia RAW"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r50
+    name: "CAREL Indukcyjnosc Lq"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "mH"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r51
+    name: "CAREL Czas magnesowania"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "ms"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r53
+    name: "CAREL Limit pradu regeneracji"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r54
+    name: "CAREL Limit pradu kontroli przepiecia"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r55
+    name: "CAREL Wzmocnienie Kp"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r56
+    name: "CAREL Czas Ti"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "ms"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r57
+    name: "CAREL Prad startowy"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r58
+    name: "CAREL Limit czestotliwosci pradu startowego"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "%"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r100
+    name: "CAREL Polecenie RUN STOP odczyt"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r101
+    name: "CAREL Polecenie RESET odczyt"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r102
+    name: "CAREL Zadana czestotliwosc"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r103
+    name: "CAREL Stan polecenia autotuning"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r104
+    name: "CAREL Stan falownika kod"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r105
+    name: "CAREL Kod alarmu"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r106
+    name: "CAREL Rejestr statusu"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r107
+    name: "CAREL Rejestr predkosci"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r108
+    name: "CAREL Czestotliwosc silnika"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r109
+    name: "CAREL Prad silnika"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "A"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r110
+    name: "CAREL Moc silnika"
+    update_interval: never
+    accuracy_decimals: 2
+    unit_of_measurement: "kW"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r111
+    name: "CAREL Napiecie silnika"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r113
+    name: "CAREL Napiecie szyny DC"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r114
+    name: "CAREL Temperatura falownika"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "°C"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r115
+    name: "CAREL Czas pod napieciem"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "h"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r116
+    name: "CAREL Czas pracy napedu"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "h"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r117
+    name: "CAREL Czas pracy od alarmu"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "h"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r118
+    name: "CAREL Licznik energii reszta"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "kWh"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r119
+    name: "CAREL Licznik energii MWh"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "MWh"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r120
+    name: "CAREL Adres sieciowy"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r121
+    name: "CAREL Adres DIP"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r122
+    name: "CAREL Kod bledu Modbus"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r123
+    name: "CAREL Licznik bledow Modbus"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r124
+    name: "CAREL Kod aktualnej czestotliwosci przelaczania"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r125
+    name: "CAREL Czestotliwosc przed rampa"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r126
+    name: "CAREL Czestotliwosc po rampie"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r132
+    name: "CAREL Czestotliwosc wirnika"
+    update_interval: never
+    accuracy_decimals: 1
+    unit_of_measurement: "Hz"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r134
+    name: "CAREL Tetnienia szyny DC"
+    update_interval: never
+    accuracy_decimals: 0
+    unit_of_measurement: "V"
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r137
+    name: "CAREL Historia alarm 1"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r138
+    name: "CAREL Historia alarm 2"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r139
+    name: "CAREL Historia alarm 3"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r140
+    name: "CAREL Historia alarm 4"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r141
+    name: "CAREL Wersja bootloadera"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r142
+    name: "CAREL Wersja firmware kod"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r143
+    name: "CAREL Checksum firmware"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r144
+    name: "CAREL Wersja sterowania silnikiem"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r145
+    name: "CAREL Numer seryjny slowo 1"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r146
+    name: "CAREL Numer seryjny slowo 2"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r147
+    name: "CAREL Numer seryjny slowo 3"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r148
+    name: "CAREL Numer seryjny slowo 4"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    id: carel_r149
+    name: "CAREL Identyfikator sprzetu"
+    update_interval: never
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
+button:
+  - platform: template
+    name: "CAREL Pelny odczyt FC03"
+    on_press:
+      - lambda: |-
+          id(scanner_de).turn_off();
+          id(dump_fc) = 3;
+          id(dump_generation)++;
+          id(dump_active) = true;
+          id(dump_status).publish_state("Odczyt FC03 - zapisuj monitor USB");
+  - platform: template
+    name: "CAREL Pelny odczyt FC04"
+    on_press:
+      - lambda: |-
+          id(scanner_de).turn_off();
+          id(dump_fc) = 4;
+          id(dump_generation)++;
+          id(dump_active) = true;
+          id(dump_status).publish_state("Odczyt FC04 - zapisuj monitor USB");
+  - platform: template
+    name: "CAREL Pelny odczyt zatrzymaj"
+    on_press:
+      - lambda: |-
+          id(dump_active) = false;
+          id(dump_generation)++;
+          id(scanner_de).turn_off();
+          id(dump_status).publish_state("Zatrzymano");
+  - platform: restart
+    name: "Restart kontrolera"
+
+interval:
+  - interval: 50ms
+    then:
+      - lambda: |-
+          const uint32_t p = millis() % 2000u;
+          const bool on = id(dump_active) ? p < 1000u : (p < 150u || (p >= 350u && p < 500u));
+          if (on) id(scanner_led).turn_on(); else id(scanner_led).turn_off();
+  - interval: 20ms
+    then:
+      - lambda: |-
+          static const uint16_t registers[] = {104, 105, 106, 107, 108, 109, 110, 111, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 132, 134, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55, 56, 57, 58, 100, 101, 102, 103};
+          constexpr size_t total = sizeof(registers) / sizeof(registers[0]);
+          static uint32_t gen = 0, sent = 0, ready = 0;
+          static uint32_t tx = 0, rx_count = 0, valid_count = 0, exceptions = 0;
+          static size_t index = 0, n = 0;
+          static bool pending = false, overflow = false;
+          static uint8_t rx[128];
+          auto *u = id(scanner_uart);
+          const auto crc = [](const uint8_t *p, size_t count) -> uint16_t {
+            uint16_t c = 0xFFFF;
+            for (size_t j = 0; j < count; ++j) {
+              c ^= p[j];
+              for (int k = 0; k < 8; ++k)
+                c = (c & 1u) ? ((c >> 1) ^ 0xA001u) : (c >> 1);
+            }
+            return c;
+          };
+          const auto hex = [](const char *label, unsigned a, const uint8_t *p, size_t count) {
+            char line[385] = {};
+            size_t pos = 0;
+            for (size_t i = 0; i < count && i < 128; ++i)
+              pos += snprintf(line + pos, sizeof(line) - pos, "%02X ", unsigned(p[i]));
+            ESP_LOGI("carel_dump", "%s reg=%u len=%u: %s", label, a, unsigned(count), line);
+          };
+          if (gen != id(dump_generation)) {
+            gen = id(dump_generation);
+            pending = false; n = 0; overflow = false;
+            id(scanner_de).turn_off();
+            if (!id(dump_active)) return;
+            index = 0; tx = rx_count = valid_count = exceptions = 0;
+            id(dump_tx).publish_state(0);
+            id(dump_rx).publish_state(0);
+            id(dump_valid).publish_state(0);
+            id(dump_exceptions).publish_state(0);
+            id(dump_progress).publish_state(0);
+            id(carel_r0).publish_state(NAN);
+            id(carel_r1).publish_state(NAN);
+            id(carel_r2).publish_state(NAN);
+            id(carel_r3).publish_state(NAN);
+            id(carel_r4).publish_state(NAN);
+            id(carel_r5).publish_state(NAN);
+            id(carel_r6).publish_state(NAN);
+            id(carel_r7).publish_state(NAN);
+            id(carel_r8).publish_state(NAN);
+            id(carel_r9).publish_state(NAN);
+            id(carel_r10).publish_state(NAN);
+            id(carel_r11).publish_state(NAN);
+            id(carel_r12).publish_state(NAN);
+            id(carel_r13).publish_state(NAN);
+            id(carel_r14).publish_state(NAN);
+            id(carel_r15).publish_state(NAN);
+            id(carel_r16).publish_state(NAN);
+            id(carel_r17).publish_state(NAN);
+            id(carel_r18).publish_state(NAN);
+            id(carel_r19).publish_state(NAN);
+            id(carel_r20).publish_state(NAN);
+            id(carel_r21).publish_state(NAN);
+            id(carel_r22).publish_state(NAN);
+            id(carel_r23).publish_state(NAN);
+            id(carel_r24).publish_state(NAN);
+            id(carel_r25).publish_state(NAN);
+            id(carel_r26).publish_state(NAN);
+            id(carel_r27).publish_state(NAN);
+            id(carel_r28).publish_state(NAN);
+            id(carel_r29).publish_state(NAN);
+            id(carel_r30).publish_state(NAN);
+            id(carel_r31).publish_state(NAN);
+            id(carel_r32).publish_state(NAN);
+            id(carel_r33).publish_state(NAN);
+            id(carel_r34).publish_state(NAN);
+            id(carel_r35).publish_state(NAN);
+            id(carel_r36).publish_state(NAN);
+            id(carel_r37).publish_state(NAN);
+            id(carel_r45).publish_state(NAN);
+            id(carel_r46).publish_state(NAN);
+            id(carel_r47).publish_state(NAN);
+            id(carel_r48).publish_state(NAN);
+            id(carel_r49).publish_state(NAN);
+            id(carel_r50).publish_state(NAN);
+            id(carel_r51).publish_state(NAN);
+            id(carel_r53).publish_state(NAN);
+            id(carel_r54).publish_state(NAN);
+            id(carel_r55).publish_state(NAN);
+            id(carel_r56).publish_state(NAN);
+            id(carel_r57).publish_state(NAN);
+            id(carel_r58).publish_state(NAN);
+            id(carel_r100).publish_state(NAN);
+            id(carel_r101).publish_state(NAN);
+            id(carel_r102).publish_state(NAN);
+            id(carel_r103).publish_state(NAN);
+            id(carel_r104).publish_state(NAN);
+            id(carel_r105).publish_state(NAN);
+            id(carel_r106).publish_state(NAN);
+            id(carel_r107).publish_state(NAN);
+            id(carel_r108).publish_state(NAN);
+            id(carel_r109).publish_state(NAN);
+            id(carel_r110).publish_state(NAN);
+            id(carel_r111).publish_state(NAN);
+            id(carel_r113).publish_state(NAN);
+            id(carel_r114).publish_state(NAN);
+            id(carel_r115).publish_state(NAN);
+            id(carel_r116).publish_state(NAN);
+            id(carel_r117).publish_state(NAN);
+            id(carel_r118).publish_state(NAN);
+            id(carel_r119).publish_state(NAN);
+            id(carel_r120).publish_state(NAN);
+            id(carel_r121).publish_state(NAN);
+            id(carel_r122).publish_state(NAN);
+            id(carel_r123).publish_state(NAN);
+            id(carel_r124).publish_state(NAN);
+            id(carel_r125).publish_state(NAN);
+            id(carel_r126).publish_state(NAN);
+            id(carel_r132).publish_state(NAN);
+            id(carel_r134).publish_state(NAN);
+            id(carel_r137).publish_state(NAN);
+            id(carel_r138).publish_state(NAN);
+            id(carel_r139).publish_state(NAN);
+            id(carel_r140).publish_state(NAN);
+            id(carel_r141).publish_state(NAN);
+            id(carel_r142).publish_state(NAN);
+            id(carel_r143).publish_state(NAN);
+            id(carel_r144).publish_state(NAN);
+            id(carel_r145).publish_state(NAN);
+            id(carel_r146).publish_state(NAN);
+            id(carel_r147).publish_state(NAN);
+            id(carel_r148).publish_state(NAN);
+            id(carel_r149).publish_state(NAN);
+            ready = millis();
+            ESP_LOGI("carel_dump", "START FC%02X count=%u", unsigned(id(dump_fc)), unsigned(total));
+            return;
+          }
+          if (!id(dump_active) || index >= total) return;
+          const uint16_t reg = registers[index];
+          const uint8_t fc = uint8_t(id(dump_fc));
+          if (!pending) {
+            if (uint32_t(millis() - ready) < 100u) return;
+            uint8_t b;
+            while (u->available() && u->read_byte(&b)) {}
+            n = 0; overflow = false;
+            uint8_t req[8] = {1, fc, uint8_t(reg >> 8), uint8_t(reg & 255), 0, 1, 0, 0};
+            const uint16_t c = crc(req, 6);
+            req[6] = c & 255; req[7] = c >> 8;
+            id(dump_address).publish_state(reg);
+            hex("TX", reg, req, 8);
+            id(scanner_de).turn_on();
+            delayMicroseconds(30);
+            u->write_array(req, 8);
+            const auto result = u->flush();
+            id(scanner_de).turn_off();
+            sent = millis();
+            pending = true;
+            id(dump_tx).publish_state(++tx);
+            if (result != uart::UARTFlushResult::UART_FLUSH_RESULT_SUCCESS)
+              ESP_LOGW("carel_dump", "TX flush not confirmed");
+            return;
+          }
+          uint8_t b;
+          while (u->available() && u->read_byte(&b)) {
+            ++rx_count;
+            if (n < sizeof(rx)) rx[n++] = b; else overflow = true;
+          }
+          if (uint32_t(millis() - sent) < 200u) return;
+          if (n) hex("LOCAL RX", reg, rx, n);
+          else ESP_LOGI("carel_dump", "LOCAL RX reg=%u none", unsigned(reg));
+          id(dump_rx).publish_state(rx_count);
+          if (!overflow) {
+            for (size_t i = 0; i + 5 <= n; ++i) {
+              const uint8_t *p = rx + i;
+              if (p[0] != 1) continue;
+              const size_t len = p[1] == fc && p[2] == 2 ? 7 : p[1] == (fc | 0x80) ? 5 : 0;
+              if (!len || i + len > n) continue;
+              const uint16_t c = crc(p, len - 2);
+              if (p[len-2] != (c & 255) || p[len-1] != (c >> 8)) continue;
+              if (len == 7) {
+                const uint16_t raw = (uint16_t(p[3]) << 8) | p[4];
+                ESP_LOGI("carel_dump", "VALID reg=%u raw=%u", unsigned(reg), unsigned(raw));
+                switch (reg) {
+                  case 0: id(carel_r0).publish_state(raw * 1.0f); break;
+                  case 1: id(carel_r1).publish_state(raw * 0.1f); break;
+                  case 2: id(carel_r2).publish_state(raw * 1.0f); break;
+                  case 3: id(carel_r3).publish_state(raw * 0.1f); break;
+                  case 4: id(carel_r4).publish_state(raw * 0.01f); break;
+                  case 5: id(carel_r5).publish_state(raw * 0.1f); break;
+                  case 6: id(carel_r6).publish_state(raw * 0.1f); break;
+                  case 7: id(carel_r7).publish_state(raw * 0.1f); break;
+                  case 8: id(carel_r8).publish_state(raw * 1.0f); break;
+                  case 9: id(carel_r9).publish_state(raw * 1.0f); break;
+                  case 10: id(carel_r10).publish_state(raw * 0.1f); break;
+                  case 11: id(carel_r11).publish_state(raw * 0.1f); break;
+                  case 12: id(carel_r12).publish_state(raw * 0.1f); break;
+                  case 13: id(carel_r13).publish_state(raw * 0.1f); break;
+                  case 14: id(carel_r14).publish_state(raw * 0.1f); break;
+                  case 15: id(carel_r15).publish_state(raw * 0.1f); break;
+                  case 16: id(carel_r16).publish_state(raw * 0.1f); break;
+                  case 17: id(carel_r17).publish_state(raw * 0.1f); break;
+                  case 18: id(carel_r18).publish_state(raw * 0.1f); break;
+                  case 19: id(carel_r19).publish_state(raw * 1.0f); break;
+                  case 20: id(carel_r20).publish_state(raw * 1.0f); break;
+                  case 21: id(carel_r21).publish_state(raw * 1.0f); break;
+                  case 22: id(carel_r22).publish_state(raw * 1.0f); break;
+                  case 23: id(carel_r23).publish_state(raw * 0.1f); break;
+                  case 24: id(carel_r24).publish_state(raw * 1.0f); break;
+                  case 25: id(carel_r25).publish_state(raw * 1.0f); break;
+                  case 26: id(carel_r26).publish_state(raw * 1.0f); break;
+                  case 27: id(carel_r27).publish_state(raw * 1.0f); break;
+                  case 28: id(carel_r28).publish_state(raw * 1.0f); break;
+                  case 29: id(carel_r29).publish_state(raw * 1.0f); break;
+                  case 30: id(carel_r30).publish_state(raw * 1.0f); break;
+                  case 31: id(carel_r31).publish_state(raw * 1.0f); break;
+                  case 32: id(carel_r32).publish_state(raw * 1.0f); break;
+                  case 33: id(carel_r33).publish_state(raw * 1.0f); break;
+                  case 34: id(carel_r34).publish_state(raw * 1.0f); break;
+                  case 35: id(carel_r35).publish_state(raw * 0.1f); break;
+                  case 36: id(carel_r36).publish_state(raw * 0.1f); break;
+                  case 37: id(carel_r37).publish_state(raw * 0.1f); break;
+                  case 45: id(carel_r45).publish_state(raw * 0.1f); break;
+                  case 46: id(carel_r46).publish_state(raw * 0.001f); break;
+                  case 47: id(carel_r47).publish_state(raw * 0.001f); break;
+                  case 48: id(carel_r48).publish_state(raw * 0.1f); break;
+                  case 49: id(carel_r49).publish_state(raw * 1.0f); break;
+                  case 50: id(carel_r50).publish_state(raw * 0.1f); break;
+                  case 51: id(carel_r51).publish_state(raw * 1.0f); break;
+                  case 53: id(carel_r53).publish_state(raw * 0.1f); break;
+                  case 54: id(carel_r54).publish_state(raw * 0.1f); break;
+                  case 55: id(carel_r55).publish_state(raw * 0.1f); break;
+                  case 56: id(carel_r56).publish_state(raw * 1.0f); break;
+                  case 57: id(carel_r57).publish_state(raw * 0.1f); break;
+                  case 58: id(carel_r58).publish_state(raw * 0.1f); break;
+                  case 100: id(carel_r100).publish_state(raw * 1.0f); break;
+                  case 101: id(carel_r101).publish_state(raw * 1.0f); break;
+                  case 102: id(carel_r102).publish_state(raw * 0.1f); break;
+                  case 103: id(carel_r103).publish_state(raw * 1.0f); break;
+                  case 104: id(carel_r104).publish_state(raw * 1.0f); break;
+                  case 105: id(carel_r105).publish_state(raw * 1.0f); break;
+                  case 106: id(carel_r106).publish_state(raw * 1.0f); break;
+                  case 107: id(carel_r107).publish_state(raw * 1.0f); break;
+                  case 108: id(carel_r108).publish_state(raw * 0.1f); break;
+                  case 109: id(carel_r109).publish_state(raw * 0.1f); break;
+                  case 110: id(carel_r110).publish_state(raw * 0.01f); break;
+                  case 111: id(carel_r111).publish_state(raw * 1.0f); break;
+                  case 113: id(carel_r113).publish_state(raw * 1.0f); break;
+                  case 114: id(carel_r114).publish_state(int16_t(raw) * 1.0f); break;
+                  case 115: id(carel_r115).publish_state(raw * 1.0f); break;
+                  case 116: id(carel_r116).publish_state(raw * 1.0f); break;
+                  case 117: id(carel_r117).publish_state(raw * 1.0f); break;
+                  case 118: id(carel_r118).publish_state(raw * 0.1f); break;
+                  case 119: id(carel_r119).publish_state(raw * 1.0f); break;
+                  case 120: id(carel_r120).publish_state(raw * 1.0f); break;
+                  case 121: id(carel_r121).publish_state(raw * 1.0f); break;
+                  case 122: id(carel_r122).publish_state(raw * 1.0f); break;
+                  case 123: id(carel_r123).publish_state(raw * 1.0f); break;
+                  case 124: id(carel_r124).publish_state(raw * 1.0f); break;
+                  case 125: id(carel_r125).publish_state(raw * 0.1f); break;
+                  case 126: id(carel_r126).publish_state(raw * 0.1f); break;
+                  case 132: id(carel_r132).publish_state(raw * 0.1f); break;
+                  case 134: id(carel_r134).publish_state(raw * 1.0f); break;
+                  case 137: id(carel_r137).publish_state(raw * 1.0f); break;
+                  case 138: id(carel_r138).publish_state(raw * 1.0f); break;
+                  case 139: id(carel_r139).publish_state(raw * 1.0f); break;
+                  case 140: id(carel_r140).publish_state(raw * 1.0f); break;
+                  case 141: id(carel_r141).publish_state(raw * 1.0f); break;
+                  case 142: id(carel_r142).publish_state(raw * 1.0f); break;
+                  case 143: id(carel_r143).publish_state(raw * 1.0f); break;
+                  case 144: id(carel_r144).publish_state(raw * 1.0f); break;
+                  case 145: id(carel_r145).publish_state(raw * 1.0f); break;
+                  case 146: id(carel_r146).publish_state(raw * 1.0f); break;
+                  case 147: id(carel_r147).publish_state(raw * 1.0f); break;
+                  case 148: id(carel_r148).publish_state(raw * 1.0f); break;
+                  case 149: id(carel_r149).publish_state(raw * 1.0f); break;
+                }
+                id(dump_valid).publish_state(++valid_count);
+              } else {
+                id(dump_exceptions).publish_state(++exceptions);
+                ESP_LOGW("carel_dump", "EXCEPTION reg=%u code=%u", unsigned(reg), unsigned(p[2]));
+              }
+              break;
+            }
+          }
+          pending = false;
+          ready = millis();
+          ++index;
+          id(dump_progress).publish_state(100.0f * index / total);
+          if (index >= total) {
+            id(dump_active) = false;
+            id(dump_status).publish_state("Koniec - zapisz plik monitora USB");
+            ESP_LOGI("carel_dump", "DONE TX=%lu LOCAL_VALID=%lu EXCEPTIONS=%lu", (unsigned long)tx, (unsigned long)valid_count, (unsigned long)exceptions);
+          }
