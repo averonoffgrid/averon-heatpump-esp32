@@ -30,6 +30,25 @@ The versioned package path is intended to remain stable. Upgrade to a new versio
 
 Package features: Wi-Fi/API diagnostics, I²C bus scan, RS485 UART initialization, four internal MOSFET outputs initialized off. Serial settings 19200 8N2 are provisional. No Modbus transactions or compressor control yet. The package is not compiled or hardware-tested yet.
 
+## KAmod RS485 RX workaround — 2026-12-16
+
+The original read-only CAREL scanner transmitted valid requests, but its local UART received zero bytes (94 requests; 94 valid responses on an independent USB monitor). In scanner v0.1.4-test-a, explicitly disabling the GPIO20 internal pull-up after UART initialization and after `load_settings(false)` restored reception. ESPHome 2026.10.1, ESP-IDF, ESP32-C3, 19200 8N2, slave 1. The log shows 176 validated local responses and 1234 received bytes at the last completed cycle, with 177th request pending at log end. Hardware ID 4022. This is a demonstrated workaround, not a confirmed electrical root cause. No circuit modifications were made.
+
+```cpp
+gpio_pullup_dis(GPIO_NUM_20);
+```
+
+Source reference: [Kamami reference firmware, pro_rsbus.cpp](https://github.com/KAMAMI-Labs/KAmod-ESP32-C3-DIN/blob/main/src/pro_rsbus.cpp). The function is called after UART configuration. Reapply after future UART reconfiguration.
+
+| Package | Purpose | Validation |
+| --- | --- | --- |
+| [scanner v0.1.4-test-a](packages/carel-psd0-modbus-scanner-v0.1.4-test-a.yaml) | Read-only register 149 / repeated address | Hardware RX success |
+| [full read v0.3.2](packages/carel-psd0-full-read-v0.3.2.yaml) | Standalone snapshot of the existing 92-register map, FC03/FC04 | Source checked; compile and bench test pending |
+| [PM setup v0.3.3](packages/carel-psd0-pm-setup-v0.3.3.yaml) | Standalone snapshot and guarded single-register FC06 | Source checked; compile and bench test pending; no RUN/autotuning |
+| [KAmod base v0.1.2](packages/kamod-esp32-c3-din-v0.1.2.yaml) + [CAREL read-only module v0.2.0-test.2](packages/carel-psd0-v0.2.0-test.2.yaml) | Periodic native Modbus polling | Source checked; compile and bench test pending |
+
+Use only one standalone package, or the indicated base/module pair. Preserve local name, API key, OTA and Wi-Fi settings. No credentials in this repository. For comparison of two inverters use the read-only v0.3.2 package, compressor disconnected and STO inhibited. For a successful single-register FC03 snapshot expect 92 TX, 92 valid responses, 644 RX bytes and zero exceptions. The existing register descriptions/scales and PM parameter limits have not been independently revalidated in this change; do not write motor parameters until the manufacturer profile and safe commissioning conditions are confirmed.
+
 ## Safety
 
 Bench commissioning only. Disconnect the inverter and all output loads. Software output initialization is not a hardware safety interlock. Independent pressure, temperature and electrical protection and appropriate STO wiring are required before operating a compressor. Verify RS485 electrical isolation and communication settings.
