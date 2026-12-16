@@ -24,6 +24,55 @@ esphome:
           id(carel_bad).publish_state(0);
           id(carel_exc).publish_state(0);
           id(carel_writes).publish_state(0);
+          id(carel_w0).publish_state(NAN);
+          id(carel_w1).publish_state(NAN);
+          id(carel_w2).publish_state(NAN);
+          id(carel_w3).publish_state(NAN);
+          id(carel_w4).publish_state(NAN);
+          id(carel_w5).publish_state(NAN);
+          id(carel_w6).publish_state(NAN);
+          id(carel_w7).publish_state(NAN);
+          id(carel_w8).publish_state(NAN);
+          id(carel_w9).publish_state(NAN);
+          id(carel_w10).publish_state(NAN);
+          id(carel_w11).publish_state(NAN);
+          id(carel_w12).publish_state(NAN);
+          id(carel_w13).publish_state(NAN);
+          id(carel_w14).publish_state(NAN);
+          id(carel_w15).publish_state(NAN);
+          id(carel_w16).publish_state(NAN);
+          id(carel_w17).publish_state(NAN);
+          id(carel_w18).publish_state(NAN);
+          id(carel_w19).publish_state(NAN);
+          id(carel_w20).publish_state(NAN);
+          id(carel_w21).publish_state(NAN);
+          id(carel_w22).publish_state(NAN);
+          id(carel_w23).publish_state(NAN);
+          id(carel_w24).publish_state(NAN);
+          id(carel_w25).publish_state(NAN);
+          id(carel_w26).publish_state(NAN);
+          id(carel_w27).publish_state(NAN);
+          id(carel_w28).publish_state(NAN);
+          id(carel_w29).publish_state(NAN);
+          id(carel_w33).publish_state(NAN);
+          id(carel_w34).publish_state(NAN);
+          id(carel_w35).publish_state(NAN);
+          id(carel_w36).publish_state(NAN);
+          id(carel_w37).publish_state(NAN);
+          id(carel_w45).publish_state(NAN);
+          id(carel_w46).publish_state(NAN);
+          id(carel_w47).publish_state(NAN);
+          id(carel_w48).publish_state(NAN);
+          id(carel_w49).publish_state(NAN);
+          id(carel_w50).publish_state(NAN);
+          id(carel_w51).publish_state(NAN);
+          id(carel_w53).publish_state(NAN);
+          id(carel_w54).publish_state(NAN);
+          id(carel_w55).publish_state(NAN);
+          id(carel_w56).publish_state(NAN);
+          id(carel_w57).publish_state(NAN);
+          id(carel_w58).publish_state(NAN);
+          id(carel_w102).publish_state(NAN);
 
 esp32:
   variant: esp32c3
@@ -146,55 +195,70 @@ binary_sensor:
     device_class: connectivity
     entity_category: diagnostic
   - platform: template
-    name: "CAREL STO blokuje naped"
+    name: "CAREL STO blokuje naped - ostatni stan"
     lambda: |-
       if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
       return (uint16_t(id(carel_r106).state) & (1u << 0)) != 0;
   - platform: template
-    name: "CAREL Przekaznik aktywny"
+    name: "CAREL Przekaznik aktywny - ostatni stan"
     lambda: |-
       if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
       return (uint16_t(id(carel_r106).state) & (1u << 1)) != 0;
   - platform: template
-    name: "CAREL Termistor silnika przegrzanie"
+    name: "CAREL Termistor silnika przegrzanie - ostatni stan"
     lambda: |-
       if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
       return (uint16_t(id(carel_r106).state) & (1u << 2)) != 0;
   - platform: template
-    name: "CAREL Szyna DC podnapiecie"
+    name: "CAREL Szyna DC podnapiecie - ostatni stan"
     lambda: |-
       if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
       return (uint16_t(id(carel_r106).state) & (1u << 3)) != 0;
   - platform: template
-    name: "CAREL Wentylator aktywny"
+    name: "CAREL Wentylator aktywny - ostatni stan"
     lambda: |-
       if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
       return (uint16_t(id(carel_r106).state) & (1u << 4)) != 0;
   - platform: template
-    name: "CAREL Redukcja PWM"
+    name: "CAREL Redukcja PWM - ostatni stan"
     lambda: |-
       if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
       return (uint16_t(id(carel_r106).state) & (1u << 5)) != 0;
   - platform: template
-    name: "CAREL Autotuning aktywny"
+    name: "CAREL Autotuning aktywny - ostatni stan"
     lambda: |-
       if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
       return (uint16_t(id(carel_r106).state) & (1u << 7)) != 0;
   - platform: template
-    name: "CAREL Przeciazenie silnika"
+    name: "CAREL Przeciazenie silnika - ostatni stan"
     lambda: |-
       if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
       return (uint16_t(id(carel_r106).state) & (1u << 8)) != 0;
   - platform: template
-    name: "CAREL Utrata fazy L1"
+    name: "CAREL Utrata fazy L1 - ostatni stan"
     lambda: |-
       if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
       return (uint16_t(id(carel_r106).state) & (1u << 9)) != 0;
   - platform: template
-    name: "CAREL Alarm aktywny"
+    name: "CAREL Alarm aktywny - ostatni stan"
     lambda: |-
       if (!id(carel_link).state || !std::isfinite(id(carel_r106).state)) return {};
       return (uint16_t(id(carel_r106).state) & (1u << 11)) != 0;
+  - platform: template
+    name: "CAREL Profil predkosci zakonczony - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r107).state)) return {};
+      return (uint16_t(id(carel_r107).state) & 1u) == 0;
+  - platform: template
+    name: "CAREL Automatyczna redukcja predkosci - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r107).state)) return {};
+      return (uint16_t(id(carel_r107).state) & 2u) != 0;
+  - platform: template
+    name: "CAREL Znacznik restartu napedu - ostatni stan"
+    lambda: |-
+      if (!id(carel_link).state || !std::isfinite(id(carel_r107).state)) return {};
+      return (uint16_t(id(carel_r107).state) & 4u) != 0;
 sensor:
   - platform: template
     id: carel_tx
@@ -2403,6 +2467,11 @@ interval:
             seen_fast=false;
             id(carel_link).publish_state(false);
             id(carel_arm).turn_off();
+            // Clear stale measurements and read-back values on loss of status communication.
+            for(size_t j=0;j<ng;++j) {
+              for(uint16_t k=0;k<groups[j].count;++k) invalidate(groups[j].addr+k);
+              due[j]=now;
+            }
           }
           if (uint32_t(now-last_diag)>=1000u) {
             last_diag=now;
