@@ -65,3 +65,7 @@ Bench commissioning only. Disconnect the inverter and all output loads. Software
 - Autonomous heat pump operation only after system validation
 
 No software license has been selected yet.
+
+## CAREL + LSP-INT v0.5.0
+
+Standalone [shared-bus package](packages/averon-carel-lsp-int-live-v0.5.0.yaml) retains CAREL v0.4.0 telemetry and adds LSP-INT v1.4.0 (slave 24) automatic I/O, DS18B20 and diagnostic reads with guarded FC05/06 writes. [Installation and bench-test instructions](docs/averon-carel-lsp-int-v0.5.0.md). Static source verification only; compile and hardware validation pending. Keep loads disconnected; no autonomous control or hardware fail-safe yet.
