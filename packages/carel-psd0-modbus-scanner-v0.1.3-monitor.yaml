@@ -205,7 +205,7 @@ button:
     name: "CAREL Rozpocznij skanowanie"
     on_press:
       - lambda: |-
-          const std::string p = id(scan_profile_select).current_option();
+          const std::string p(id(scan_profile_select).current_option().c_str());
           const char *profiles[] = {"19200 8N2", "9600 8N2", "19200 8E1", "9600 8E1", "19200 8O1", "9600 8O1"};
           int profile = 0;
           for (int i = 0; i < 6; ++i) if (p == profiles[i]) profile = i;
@@ -228,7 +228,7 @@ button:
     name: "CAREL Powtarzaj pierwszy adres"
     on_press:
       - lambda: |-
-          const std::string p = id(scan_profile_select).current_option();
+          const std::string p(id(scan_profile_select).current_option().c_str());
           const char *profiles[] = {"19200 8N2", "9600 8N2", "19200 8E1", "9600 8E1", "19200 8O1", "9600 8O1"};
           int profile = 0;
           for (int i = 0; i < 6; ++i) if (p == profiles[i]) profile = i;
